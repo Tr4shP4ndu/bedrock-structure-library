@@ -1,0 +1,67 @@
+import { originAfterTurn } from "./gizmo.js";
+import { STRUCTURES } from "./structures.js";
+
+/** @import { Block, Entity, Vector3 } from "@minecraft/server" */
+
+export const HOLOGRAM = "slib:hologram";
+export const MAX_MOVE = 48; // keeps the hologram loaded whenever its bench is
+export const TOO_FAR = `§eThe hologram must stay within ${MAX_MOVE} blocks of the bench.`;
+
+/** @param {Vector3} l */
+export const locationKey = ({ x, y, z }) => `${x},${y},${z}`;
+
+/** @param {Pick<Block, "dimension" | "location">} bench @returns {Entity | undefined} */
+export function findHologram(bench) {
+  return bench.dimension
+    .getEntities({ type: HOLOGRAM })
+    .find((e) => e.getDynamicProperty("bench") === locationKey(bench.location));
+}
+
+/** Structures are remembered by name, because their order changes when the pack is updated. @param {Entity} hologram */
+export function syncStructure(hologram) {
+  const index = STRUCTURES.findIndex((s) => s.name === hologram.getDynamicProperty("structure"));
+  if (index < 0) {
+    hologram.remove();
+    return undefined;
+  }
+  hologram.setProperty("slib:structure", index);
+  return STRUCTURES[index];
+}
+
+/** @param {Entity} e */
+export const originOf = ({ location: l }) => ({ x: Math.floor(l.x), y: Math.floor(l.y + 0.01), z: Math.floor(l.z) });
+
+/** @param {Entity} e @param {"slib:layer" | "slib:rotation"} name */
+export const numberOf = (e, name) => Number(e.getProperty(name));
+
+/** Shows a structure, in place of the current one if there is one. @param {Block} bench @param {{ name: string }} structure */
+export function showHologram(bench, structure) {
+  const current = findHologram(bench);
+  if (current) {
+    current.setDynamicProperty("structure", structure.name);
+    current.setProperty("slib:layer", -1);
+    syncStructure(current);
+    return;
+  }
+  const { x, y, z } = bench.location;
+  const hologram = bench.dimension.spawnEntity(HOLOGRAM, { x: x + 2.5, y, z: z + 0.5 });
+  hologram.setDynamicProperty("bench", locationKey(bench.location));
+  hologram.setDynamicProperty("structure", structure.name);
+  syncStructure(hologram);
+}
+
+/** Moves the hologram unless that is too far from its bench. @param {Entity} hologram @param {Vector3} to @returns {boolean} whether it moved */
+export function moveHologram(hologram, to) {
+  const [x, y, z] = String(hologram.getDynamicProperty("bench")).split(",").map(Number);
+  if (Math.max(Math.abs(to.x - x), Math.abs(to.y - y), Math.abs(to.z - z)) > MAX_MOVE) return false;
+  hologram.teleport({ x: to.x + 0.5, y: to.y, z: to.z + 0.5 });
+  return true;
+}
+
+/** Turns the hologram clockwise around its middle. @param {Entity} hologram @param {{ size: number[] }} structure */
+export function turnHologram(hologram, structure) {
+  const turns = numberOf(hologram, "slib:rotation");
+  if (!moveHologram(hologram, originAfterTurn(originOf(hologram), structure.size, turns))) return false;
+  hologram.setProperty("slib:rotation", (turns + 1) % 4);
+  return true;
+}

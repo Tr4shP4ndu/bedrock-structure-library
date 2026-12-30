@@ -1,0 +1,74 @@
+{
+  "format_version": "1.21.100",
+  "minecraft:block": {
+    "description": {
+      "identifier": "slib:bench",
+      "menu_category": {
+        "category": "items"
+      },
+      "states": {
+        "slib:filled": [
+          false,
+          true
+        ]
+      }
+    },
+    "components": {
+      "minecraft:geometry": {
+        "identifier": "geometry.slib.bench",
+        "bone_visibility": {
+          "goods": false
+        }
+      },
+      "minecraft:material_instances": {
+        "*": {
+          "texture": "slib_bench_wood",
+          "render_method": "opaque"
+        },
+        "wood": {
+          "texture": "slib_bench_wood",
+          "render_method": "opaque"
+        },
+        "crate": {
+          "texture": "slib_bench_crate",
+          "render_method": "opaque"
+        },
+        "blueprint": {
+          "texture": "slib_bench_blueprint",
+          "render_method": "opaque"
+        },
+        "goods": {
+          "texture": "slib_bench_goods",
+          "render_method": "opaque"
+        },
+        "roll": {
+          "texture": "slib_bench_roll",
+          "render_method": "opaque"
+        }
+      },
+      "minecraft:light_emission": 4,
+      "minecraft:destructible_by_mining": {
+        "seconds_to_destroy": 1.5
+      },
+      "minecraft:destructible_by_explosion": false,
+      "minecraft:movable": {
+        "movement_type": "immovable"
+      },
+      "slib:bench": {}
+    },
+    "permutations": [
+      {
+        "condition": "q.block_state('slib:filled')",
+        "components": {
+          "minecraft:geometry": {
+            "identifier": "geometry.slib.bench",
+            "bone_visibility": {
+              "goods": true
+            }
+          },
+          "minecraft:light_emission": 9
+        }
+      }
+    ]
+  }
+}

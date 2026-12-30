@@ -1,0 +1,21 @@
+{
+  "resource_pack_name": "slib",
+  "texture_name": "atlas.terrain",
+  "texture_data": {
+    "slib_bench_wood": {
+      "textures": "textures/slib/bench_wood"
+    },
+    "slib_bench_crate": {
+      "textures": "textures/slib/bench_crate"
+    },
+    "slib_bench_blueprint": {
+      "textures": "textures/slib/bench_blueprint"
+    },
+    "slib_bench_roll": {
+      "textures": "textures/slib/bench_roll"
+    },
+    "slib_bench_goods": {
+      "textures": "textures/slib/bench_goods"
+    }
+  }
+}

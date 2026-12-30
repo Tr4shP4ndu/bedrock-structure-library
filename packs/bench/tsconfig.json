@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "checkJs": true, "noEmit": true, "strict": true,
+    "target": "es2023", "module": "esnext", "moduleResolution": "bundler",
+    "lib": ["es2023"], "types": [], "skipLibCheck": true
+  },
+  "include": ["behavior/scripts", "globals.d.ts"]
+}

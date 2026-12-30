@@ -1,0 +1,13 @@
+{
+  "materials": {
+    "version": "1.0.0",
+    "slib_hologram:entity_alphablend": {
+      "+states": [
+        "DisableCulling"
+      ]
+    },
+    "slib_gizmo:entity_alphablend": {
+      "depthFunc": "Always"
+    }
+  }
+}

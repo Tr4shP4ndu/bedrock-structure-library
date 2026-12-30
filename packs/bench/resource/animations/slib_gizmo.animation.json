@@ -1,0 +1,32 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "animation.slib.gizmo": {
+      "loop": true,
+      "bones": {
+        "all": {
+          "rotation": [
+            0,
+            "180 - q.body_y_rotation",
+            0
+          ]
+        },
+        "x": {
+          "scale": "q.property('slib:hover') == 1 ? 1.35 : 1"
+        },
+        "y": {
+          "scale": "q.property('slib:hover') == 2 ? 1.35 : 1"
+        },
+        "z": {
+          "scale": "q.property('slib:hover') == 3 ? 1.35 : 1"
+        },
+        "turn": {
+          "scale": "q.property('slib:hover') == 4 ? 1.35 : 1"
+        },
+        "free": {
+          "scale": "q.property('slib:hover') == 5 ? 1.35 : 1"
+        }
+      }
+    }
+  }
+}

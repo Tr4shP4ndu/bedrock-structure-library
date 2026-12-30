@@ -1,0 +1,38 @@
+{
+  "format_version": "1.21.40",
+  "minecraft:recipe_shaped": {
+    "description": {
+      "identifier": "slib:bench"
+    },
+    "tags": [
+      "crafting_table"
+    ],
+    "pattern": [
+      "PLP",
+      "WCW"
+    ],
+    "key": {
+      "P": {
+        "item": "minecraft:paper"
+      },
+      "L": {
+        "item": "minecraft:lapis_lazuli"
+      },
+      "W": {
+        "tag": "minecraft:planks"
+      },
+      "C": {
+        "item": "minecraft:chest"
+      }
+    },
+    "unlock": [
+      {
+        "context": "AlwaysUnlocked"
+      }
+    ],
+    "result": {
+      "item": "slib:bench",
+      "count": 1
+    }
+  }
+}

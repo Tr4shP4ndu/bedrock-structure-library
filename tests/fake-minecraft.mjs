@@ -1,0 +1,136 @@
+// A tiny stand-in for the Minecraft script API, just big enough to run the bench outside the game.
+import { registerHooks } from "node:module";
+
+const jobs = new Set();
+const intervals = new Map();
+let nextId = 1;
+export const startup = [];
+export const forms = [];
+export const messages = [];
+export const structures = new Map();
+export const blocks = new Map();
+export const entities = [];
+export let failPlacing = { id: undefined };
+const key = (p) => `${p.x},${p.y},${p.z}`;
+
+class Permutation {
+  constructor(id, states = {}) { this.type = { id }; this.states = states; }
+  static resolve(id, states) { return new Permutation(id, { ...states }); }
+  getAllStates() { return { ...this.states }; }
+  getState(n) { return this.states[n]; }
+  withState(n, v) { return new Permutation(this.type.id, { ...this.states, [n]: v }); }
+  getItemStack() { return new ItemStack(this.type.id, 1); }
+}
+class ItemStack {
+  constructor(typeId, amount, nameTag) { Object.assign(this, { typeId, amount, nameTag, maxAmount: 64 }); }
+}
+export class Container {
+  constructor(items) { this.items = items.map((i) => i && new ItemStack(...i)); this.size = this.items.length; }
+  getItem(i) { const x = this.items[i]; return x && new ItemStack(x.typeId, x.amount, x.nameTag); }
+  setItem(i, item) { this.items[i] = item; }
+  addItem(item) {
+    const i = this.items.findIndex((x) => !x);
+    if (i < 0) return item;
+    this.items[i] = item;
+  }
+  total(id) { return this.items.reduce((n, x) => n + (x?.typeId === id ? x.amount : 0), 0); }
+}
+
+class Block {
+  constructor(location) { this.location = location; this.dimension = dimension; this.isValid = true; }
+  get permutation() { return blocks.get(key(this.location)) ?? new Permutation("minecraft:air"); }
+  get typeId() { return this.permutation.type.id; }
+  setPermutation(p) {
+    if (p.type.id === failPlacing.id) throw new Error("fake failure");
+    blocks.set(key(this.location), p);
+  }
+  setType(id) { blocks.set(key(this.location), new Permutation(id)); }
+}
+export const setBlock = (p, id, states) => blocks.set(key(p), new Permutation(id, states));
+export const getBlock = (x, y, z) => new Block({ x, y, z });
+
+export const saved = new Map();
+export const dropped = [];
+export const dimension = {
+  id: "overworld",
+  loaded: () => true,
+  getBlock: (p) => (dimension.loaded(p) ? new Block(p) : undefined),
+  getEntities: ({ type }) => entities.filter((e) => e.typeId === type && e.isValid),
+  spawnParticle() {},
+  spawnItem: (item) => dropped.push(item),
+  spawnEntity(typeId, location) {
+    const props = { "slib:layer": -1, "slib:rotation": 0, "slib:structure": 0, "slib:hover": 0 };
+    const dynamic = {};
+    const e = {
+      id: String(nextId++), typeId, location, dimension, isValid: true,
+      getProperty: (n) => props[n], setProperty: (n, v) => { props[n] = v; },
+      getDynamicProperty: (n) => dynamic[n], setDynamicProperty: (n, v) => { dynamic[n] = v; },
+      teleport(l) { e.location = l; }, remove() { e.isValid = false; },
+    };
+    entities.push(e);
+    return e;
+  },
+};
+
+export function addStructure(id, size, cells) {
+  const map = new Map(cells.map(([x, y, z, type, states]) => [key({ x, y, z }), new Permutation(type, states)]));
+  structures.set(id, { size: { x: size[0], y: size[1], z: size[2] }, getBlockPermutation: (p) => map.get(key(p)) });
+}
+
+export const players = [];
+export const events = { itemUse: [], playerInteractWithBlock: [] };
+const system = {
+  currentTick: 0,
+  run: (f) => void f(),
+  beforeEvents: { startup: { subscribe: (f) => startup.push(f) } },
+  runJob(g) { jobs.add(g); return nextId++; },
+  runInterval(f, ticks) { intervals.set(nextId, { f, ticks, left: ticks }); return nextId++; },
+  clearRun(id) { intervals.delete(id); },
+  waitTicks: async () => {},
+};
+/** Runs the game for a while. */
+export async function tick(count = 1) {
+  for (let i = 0; i < count; i++) {
+    system.currentTick++;
+    for (const g of [...jobs]) for (let n = 0; n < 500; n++) if (g.next().done) { jobs.delete(g); break; }
+    for (const r of [...intervals.values()]) if (--r.left <= 0) { r.left = r.ticks; r.f(); }
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+const server = {
+  system, ItemStack, BlockPermutation: Permutation, GameMode: { Creative: "Creative", Survival: "Survival" },
+  world: {
+    getDynamicProperty: (k) => saved.get(k),
+    setDynamicProperty: (k, v) => (v === undefined ? saved.delete(k) : saved.set(k, v)),
+    structureManager: { get: (id) => structures.get(id) }, afterEvents: { entityLoad: { subscribe() {} }, playerLeave: { subscribe() {} }, itemUse: { subscribe: (f) => events.itemUse.push(f) } },
+    beforeEvents: { playerInteractWithBlock: { subscribe: (f) => events.playerInteractWithBlock.push(f) } },
+    getAllPlayers: () => players },
+};
+class ActionFormData {
+  buttons = [];
+  title(t) { this.titleText = t; return this; }
+  body(b) { this.bodyText = b; return this; }
+  button(b) { this.buttons.push(b); return this; }
+  show() { return new Promise((resolve) => forms.push({ ...this, resolve })); }
+}
+globalThis.__fake = { "@minecraft/server": server, "@minecraft/server-ui": { ActionFormData, FormCancelationReason: { UserBusy: "UserBusy" } } };
+export const STRUCTURE_LIST = (globalThis.__structures = []);
+
+registerHooks({
+  resolve(specifier, context, next) {
+    if (globalThis.__fake[specifier]) return { url: `fake:${specifier}`, shortCircuit: true };
+    return next(specifier, context);
+  },
+  load(url, context, next) {
+    if (url.startsWith("fake:")) {
+      const name = url.slice(5);
+      const source = Object.keys(globalThis.__fake[name]).map((k) => `export const ${k} = globalThis.__fake["${name}"].${k};`).join("\n");
+      return { format: "module", source, shortCircuit: true };
+    }
+    if (url.endsWith("/scripts/structures.js")) {
+      return { format: "module", source: "export const STRUCTURES = globalThis.__structures;", shortCircuit: true };
+    }
+    return next(url, context);
+  },
+});

@@ -1,0 +1,24 @@
+{
+  "packName": "Structure Library Guide",
+  "guide": {
+    "headerUuid": "935d0024-de24-4e14-8948-71ce9fb050bb",
+    "moduleUuid": "8ce1d28d-7e0e-4821-b06b-7dd5b60f3f67"
+  },
+  "holoprint": {
+    "repo": "https://github.com/SuperLlama88888/holoprint.git",
+    "commit": "6c22a674463126a676b6e7b9671312e89d38e3f5"
+  },
+  "limits": {
+    "maxSize": [64, 384, 64],
+    "maxFileBytes": 20000000,
+    "warnBlocks": 10000,
+    "maxStructures": 40
+  },
+  "bench": {
+    "behaviorHeader": "635bee52-ea27-4ec1-b055-0837c8b282c2",
+    "behaviorData": "c9da2c42-9e86-4aa4-a794-7346025cbf7d",
+    "behaviorScript": "fd907b8d-0cfa-4710-8dc5-ca1913c4a171",
+    "resourceHeader": "c4efd0ca-a800-4789-b376-190e866ce9b0",
+    "resourceModule": "2a257e8e-e0c4-4408-ad94-493294a5ce86"
+  }
+}

@@ -1,0 +1,50 @@
+name: Build packs
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      # The 10 in front keeps these versions above the ones built by hand: 101, 102, ... 1010.
+      BUILD_NUMBER: 10${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run validate
+      - run: npm run check
+      - run: npm test
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run build:guide
+      - run: npm run build:bench
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packs
+          path: dist/*.mc*
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packs
+          path: dist
+      - run: gh release create "build-$BUILD_NUMBER" dist/*.mc* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Build $BUILD_NUMBER" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_NUMBER: 10${{ github.run_number }}

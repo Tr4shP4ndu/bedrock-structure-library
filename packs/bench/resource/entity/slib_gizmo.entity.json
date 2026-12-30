@@ -1,0 +1,29 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "slib:gizmo",
+      "materials": {
+        "default": "slib_gizmo"
+      },
+      "textures": {
+        "default": "textures/slib/gizmo"
+      },
+      "geometry": {
+        "default": "geometry.slib.gizmo"
+      },
+      "animations": {
+        "pose": "animation.slib.gizmo"
+      },
+      "scripts": {
+        "animate": [
+          "pose"
+        ],
+        "should_update_bones_and_effects_offscreen": "1.0"
+      },
+      "render_controllers": [
+        "controller.render.slib.gizmo"
+      ]
+    }
+  }
+}
