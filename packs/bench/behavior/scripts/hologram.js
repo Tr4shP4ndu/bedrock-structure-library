@@ -1,4 +1,4 @@
-import { originAfterTurn } from "./gizmo.js";
+import { afterMirror, originAfterTurn } from "./gizmo.js";
 import { STRUCTURES } from "./structures.js";
 
 /** @import { Block, Entity, Vector3 } from "@minecraft/server" */
@@ -63,5 +63,17 @@ export function turnHologram(hologram, structure) {
   const turns = numberOf(hologram, "slib:rotation");
   if (!moveHologram(hologram, originAfterTurn(originOf(hologram), structure.size, turns))) return false;
   hologram.setProperty("slib:rotation", (turns + 1) % 4);
+  return true;
+}
+
+/** @param {Entity} e */
+export const isMirrored = (e) => e.getProperty("slib:mirrored") === true;
+
+/** Mirrors the hologram left to right as the player sees it. @param {Entity} hologram @param {{ size: number[] }} structure @param {Vector3} look */
+export function mirrorHologram(hologram, structure, look) {
+  const next = afterMirror(originOf(hologram), structure.size, numberOf(hologram, "slib:rotation"), isMirrored(hologram), look);
+  if (!moveHologram(hologram, next.origin)) return false;
+  hologram.setProperty("slib:rotation", next.turns);
+  hologram.setProperty("slib:mirrored", next.mirrored);
   return true;
 }

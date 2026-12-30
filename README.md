@@ -28,7 +28,7 @@ The Guide pack contains no behavior pack and needs no experiments.
 `structure-bench.mcaddon` adds a craftable bench (paper, lapis lazuli, paper above any planks, chest, planks) that shows a hologram, lists materials, checks for mistakes and builds for you. It needs Minecraft 26.30 or newer and no experiments. It contains a behavior pack, so **it turns off achievements** in worlds that use it. Don't use it together with the Guide pack.
 
 - The bench stores materials itself. Tap it with a needed material in your hand, or use **Feed from my inventory**. It only takes what the build still needs, and never takes named items.
-- **Blueprint Wand** (lapis lazuli above a stick): tap a bench to select it, then aim at the gizmo on its hologram. Tap an arrow to grab it, look around to drag, and tap to drop. The yellow handle rotates, and the white cube carries the hologram to where you look. Sneak and tap while dragging to undo.
+- **Blueprint Wand** (lapis lazuli above a stick): tap a bench to select it, then aim at the gizmo on its hologram. Tap an arrow to grab it, look around to drag, and tap to drop. The yellow handle rotates, the purple one mirrors left to right as you see it, and the white cube carries the hologram to where you look. Sneak and tap while dragging to undo.
 - **Take items out** returns everything. Breaking the bench drops what is inside.
 - Items are taken one block at a time, so you can stop and carry on later.
 - Existing blocks are never replaced.

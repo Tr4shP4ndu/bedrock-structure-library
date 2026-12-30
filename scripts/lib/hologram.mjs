@@ -3,6 +3,28 @@ import { strFromU8, strToU8 } from "fflate";
 const TEXTURE = "textures/holoprint/entity/hologram_opacity_0.7.png";
 const json = (value) => strToU8(JSON.stringify(value));
 
+/** Copies a model, swapping east and west within a structure of the given width. HoloPrint models run toward negative x. */
+export function mirrorModel(geo, width) {
+  const flipX = ([x, y, z]) => [-16 * (width - 1) - x + 0, y, z];
+  return {
+    ...geo,
+    description: { ...geo.description, identifier: `${geo.description.identifier}_mirrored` },
+    bones: geo.bones.map((bone) => {
+      const mesh = bone.poly_mesh;
+      if (!mesh?.positions) return bone;
+      return {
+        ...bone,
+        poly_mesh: {
+          ...mesh,
+          positions: mesh.positions.map(flipX),
+          normals: mesh.normals.map(([x, y, z]) => [-x + 0, y, z]),
+          polys: mesh.polys.map((face) => [...face].reverse()), // keeps faces pointing outward
+        },
+      };
+    }),
+  };
+}
+
 /** Turns HoloPrint's armor stand hologram into resource files for the bench's own hologram entity. */
 export function benchResourceFiles(generated, structures) {
   const source = JSON.parse(strFromU8(generated["models/entity/holoprint.hologram.geo.json"]));
@@ -11,6 +33,7 @@ export function benchResourceFiles(generated, structures) {
     if (!geo) throw new Error(`HoloPrint made no model for structure ${i}`);
     return { ...geo, description: { ...geo.description, identifier: `geometry.slib.hologram_${i}` } };
   });
+  const models = [...geometries, ...geometries.map((geo, i) => mirrorModel(geo, structures[i].size[0]))];
   if (!generated[TEXTURE]) throw new Error(`HoloPrint made no texture at ${TEXTURE}`);
 
   // Show every layer when slib:layer is -1, otherwise only the chosen one.
@@ -24,7 +47,7 @@ export function benchResourceFiles(generated, structures) {
   }
 
   return {
-    "models/entity/slib_hologram.geo.json": json({ format_version: source.format_version, "minecraft:geometry": geometries }),
+    "models/entity/slib_hologram.geo.json": json({ format_version: source.format_version, "minecraft:geometry": models }),
     "textures/slib/hologram.png": generated[TEXTURE],
     "animations/slib_hologram.animation.json": json({
       format_version: "1.8.0",
@@ -34,8 +57,8 @@ export function benchResourceFiles(generated, structures) {
       format_version: "1.8.0",
       render_controllers: {
         "controller.render.slib.hologram": {
-          arrays: { geometries: { "Array.models": geometries.map((_, i) => `Geometry.hologram_${i}`) } },
-          geometry: "Array.models[q.property('slib:structure')]",
+          arrays: { geometries: { "Array.models": models.map((_, i) => `Geometry.hologram_${i}`) } },
+          geometry: `Array.models[q.property('slib:structure') + (q.property('slib:mirrored') ? ${geometries.length} : 0)]`,
           materials: [{ "*": "Material.default" }],
           textures: ["Texture.default"],
           ignore_lighting: true,
@@ -49,7 +72,7 @@ export function benchResourceFiles(generated, structures) {
           identifier: "slib:hologram",
           materials: { default: "slib_hologram" },
           textures: { default: "textures/slib/hologram" },
-          geometry: Object.fromEntries(geometries.map((g, i) => [`hologram_${i}`, g.description.identifier])),
+          geometry: Object.fromEntries(models.map((g, i) => [`hologram_${i}`, g.description.identifier])),
           animations: { layers: "animation.slib.hologram" },
           scripts: { animate: ["layers"], should_update_bones_and_effects_offscreen: "1.0" },
           render_controllers: ["controller.render.slib.hologram"],

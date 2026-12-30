@@ -47,7 +47,7 @@ const ITEMS = {
 
 // Left to the player: placing these would lose their color or contents, or give something away for free.
 const BY_HAND =
-  /water$|lava$|fire$|portal|gateway|moving_block|piston_arm|bubble_column|:bed$|banner|shulker_box|farmland|grass_path|dirt_path|flower_pot|decorated_pot|candle_cake|turtle_egg|frog_spawn|:kelp$|cave_vines|weeping_vines|hanging_moss|pointed_dripstone|powder_snow|mob_spawner|trial_spawner|vault|structure_block|jigsaw|command_block|barrier|light_block|:bedrock$|infested|:frame$|glow_frame|sculk_vein|glow_lichen|resin_clump|coral_wall_fan|pitcher_crop|chorus_plant|bamboo$/;
+  /water$|lava$|fire$|portal|gateway|moving_block|piston_arm|bubble_column|[:_]bed$|banner|shulker_box|farmland|grass_path|dirt_path|flower_pot|decorated_pot|candle_cake|turtle_egg|frog_spawn|:kelp$|cave_vines|weeping_vines|hanging_moss|pointed_dripstone|powder_snow|mob_spawner|trial_spawner|vault|structure_block|jigsaw|command_block|barrier|light_block|:bedrock$|infested|:frame$|glow_frame|sculk_vein|glow_lichen|resin_clump|coral_wall_fan|pitcher_crop|chorus_plant|bamboo$/;
 
 const CROPS = /:(wheat|beetroot|carrots|potatoes|melon_stem|pumpkin_stem|torchflower_crop|sweet_berry_bush|cocoa)$/;
 
@@ -144,6 +144,45 @@ export function turnBlock({ id, states }, turns) {
     current = next;
   }
   return { id, states: current };
+}
+
+/** @type {Record<string, string>} */
+const FLIP = { east: "west", west: "east" };
+const flipName = (/** @type {any} */ v) => FLIP[v] ?? v;
+/** @type {Record<string, (value: any, id: string) => any>} */
+const MIRROR_STATE = {
+  // Doors store their direction a quarter turn away from where they face.
+  "minecraft:cardinal_direction": (v, id) =>
+    /_door$/.test(id) ? (/** @type {Record<string, string>} */ ({ north: "south", south: "north" })[v] ?? v) : flipName(v),
+  "minecraft:facing_direction": flipName,
+  "minecraft:block_face": flipName,
+  torch_facing_direction: flipName,
+  lever_direction: flipName,
+  facing_direction: (v) => [0, 1, 2, 3, 5, 4][v],
+  pillar_axis: (v) => v,
+  weirdo_direction: (v) => [1, 0, 2, 3][v],
+  direction: (v, id) => (id.endsWith("trapdoor") ? [1, 0, 2, 3] : [0, 3, 2, 1])[v],
+  ground_sign_direction: (v) => (16 - v) % 16,
+  rail_direction: (v) => [0, 1, 3, 2, 4, 5, 7, 6, 9, 8][v],
+  vine_direction_bits: (v) => (v & 5) | ((v & 2) << 2) | ((v & 8) >> 2),
+  orientation: (v) => v.replace(/east|west/, flipName),
+  door_hinge_bit: (v) => (typeof v === "boolean" ? !v : 1 - v),
+  "minecraft:corner": (v) =>
+    v.replace(/left|right/, (/** @type {string} */ side) => (side === "left" ? "right" : "left")),
+};
+
+/** Mirrors a block, swapping east and west. Returns undefined if this kind of block can't be mirrored. @param {BlockData} block @returns {BlockData | undefined} */
+export function mirrorBlock({ id, states }) {
+  /** @type {States} */
+  const next = {};
+  for (const [key, value] of Object.entries(states)) {
+    const mirror = MIRROR_STATE[key];
+    if (mirror) next[key] = mirror(value, id);
+    else if (/connection/.test(key)) next[key.replace(SIDE, flipName)] = value;
+    else if (/direction|facing|axis|orientation|huge_mushroom_bits/.test(key)) return undefined;
+    else next[key] = value;
+  }
+  return { id, states: next };
 }
 
 /** Compares a block in the world with the plan. @param {BlockData} want @param {BlockData} have @returns {"ok" | "missing" | "wrong" | "turned"} */

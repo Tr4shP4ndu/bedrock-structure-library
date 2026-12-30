@@ -59,7 +59,7 @@ export const dimension = {
   spawnParticle() {},
   spawnItem: (item) => dropped.push(item),
   spawnEntity(typeId, location) {
-    const props = { "slib:layer": -1, "slib:rotation": 0, "slib:structure": 0, "slib:hover": 0 };
+    const props = { "slib:layer": -1, "slib:rotation": 0, "slib:structure": 0, "slib:hover": 0, "slib:mirrored": false };
     const dynamic = {};
     const e = {
       id: String(nextId++), typeId, location, dimension, isValid: true,

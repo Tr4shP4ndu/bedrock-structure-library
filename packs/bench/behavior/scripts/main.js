@@ -2,7 +2,7 @@ import { system, world } from "@minecraft/server";
 import { ActionFormData, FormCancelationReason } from "@minecraft/server-ui";
 import { isBuilding, prettyName, startBuilding, stopBuilding } from "./build.js";
 import { buildsForFree, countInventory, emptyStore, feedNeeded, feedSlot, readStore, usableItem } from "./items.js";
-import { HOLOGRAM, TOO_FAR, findHologram, locationKey, moveHologram, numberOf, originOf, showHologram, syncStructure, turnHologram } from "./hologram.js";
+import { HOLOGRAM, TOO_FAR, findHologram, isMirrored, locationKey, mirrorHologram, moveHologram, numberOf, originOf, showHologram, syncStructure, turnHologram } from "./hologram.js";
 import { getPlan, survey } from "./plan.js";
 import { STRUCTURES } from "./structures.js";
 import { GIZMO, holdsWand, isGizmoInUse, linkWand, startWands, tapWand } from "./wand.js";
@@ -105,6 +105,9 @@ async function openBench(player, bench) {
       ["Rotate", () => {
         if (!turnHologram(hologram, structure)) player.sendMessage(TOO_FAR);
       }],
+      ["Mirror", () => {
+        if (!mirrorHologram(hologram, structure, player.getViewDirection())) player.sendMessage(TOO_FAR);
+      }],
     );
   }
   buttons.push(
@@ -143,7 +146,7 @@ function openMove(player, bench, hologram) {
 
 /** @param {Entity} hologram @param {{ name: string }} structure */
 async function surveyHologram(hologram, structure) {
-  const plan = await getPlan(`slib:${structure.name}`, numberOf(hologram, "slib:rotation"));
+  const plan = await getPlan(`slib:${structure.name}`, numberOf(hologram, "slib:rotation"), isMirrored(hologram));
   const origin = originOf(hologram);
   return { plan, origin, result: await survey(hologram.dimension, origin, plan) };
 }
@@ -207,13 +210,14 @@ async function confirmBuild(player, bench, hologram, structure) {
     return showMenu(player, bench, hologram, "Auto-build", `You need more materials, counting the bench and your inventory:\n\n${materialText(result.needed, have)}`, [back]);
   }
   const warning = inTheWay ? `\n\n§e${inTheWay} spots already have a different block and will be left alone.§r` : "";
-  const rotation = numberOf(hologram, "slib:rotation");
+  const pose = () => `${locationKey(originOf(hologram))}/${numberOf(hologram, "slib:rotation")}/${isMirrored(hologram)}`;
+  const plannedPose = pose();
   await showMenu(player, bench, hologram, "Auto-build",
     `Place ${result.missing} blocks? Anything the bench is missing is fed from your inventory first.${warning}${byHandText(plan.byHand)}`,
     [
       ["Build", () => {
         // Another player may have moved or turned the hologram while this was open.
-        if (locationKey(originOf(hologram)) !== locationKey(origin) || numberOf(hologram, "slib:rotation") !== rotation) {
+        if (pose() !== plannedPose) {
           return player.sendMessage("§eThe hologram was moved. Open the bench and try again.");
         }
         if (!buildsForFree(player)) feedNeeded(player, bench, result.needed);

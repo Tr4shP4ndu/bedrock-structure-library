@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import * as mc from "./fake-minecraft.mjs";
-import { compare, itemCount, itemFor, makeUnits, normalize, turnBlock } from "../packs/bench/behavior/scripts/blocks.js";
-import { alongAxis, originAfterTurn, pickHandle } from "../packs/bench/behavior/scripts/gizmo.js";
+import { compare, itemCount, itemFor, makeUnits, mirrorBlock, normalize, turnBlock } from "../packs/bench/behavior/scripts/blocks.js";
+import { mirrorModel } from "../scripts/lib/hologram.mjs";
+import { afterMirror, alongAxis, originAfterTurn, pickHandle } from "../packs/bench/behavior/scripts/gizmo.js";
 import { rotate } from "../packs/bench/behavior/scripts/rotate.js";
 
 const m = (id) => `minecraft:${id}`;
@@ -24,6 +25,47 @@ test("turns block directions clockwise", () => {
   assert.deepEqual(turn("vine", { vine_direction_bits: 9 }), { vine_direction_bits: 3 });
   assert.equal(turn("x", { coral_direction: 1 }), undefined);
   assert.deepEqual(turn("x", { coral_direction: 1 }, 0), { coral_direction: 1 });
+});
+
+test("mirrors block directions east to west", () => {
+  const mirror = (id, states) => mirrorBlock({ id: m(id), states })?.states;
+  assert.deepEqual(mirror("oak_stairs", { weirdo_direction: 0, "minecraft:corner": "inner_left" }), { weirdo_direction: 1, "minecraft:corner": "inner_right" });
+  assert.deepEqual(mirror("oak_stairs", { weirdo_direction: 2 }), { weirdo_direction: 2 });
+  assert.deepEqual(mirror("rail", { rail_direction: 6 }), { rail_direction: 7 });
+  assert.deepEqual(mirror("furnace", { "minecraft:cardinal_direction": "east" }), { "minecraft:cardinal_direction": "west" });
+  // Doors store south when they face east, so east to west is south to north.
+  assert.deepEqual(mirror("oak_door", { "minecraft:cardinal_direction": "south", door_hinge_bit: false }), { "minecraft:cardinal_direction": "north", door_hinge_bit: true });
+  assert.equal(mirror("x", { huge_mushroom_bits: 3 }), undefined);
+});
+
+test("mirroring keeps the same box, and twice restores it", () => {
+  const cells = (o, [w, , d], t, mir) => {
+    const list = [];
+    for (let x = 0; x < w; x++) for (let z = 0; z < d; z++) {
+      const r = rotate({ x: mir ? w - 1 - x : x, y: 0, z }, t);
+      list.push([x, z, o.x + r.x, o.z + r.z]);
+    }
+    return list;
+  };
+  for (const size of [[4, 1, 3], [5, 1, 2], [1, 1, 6]]) for (let t = 0; t < 4; t++) for (const mir of [false, true]) {
+    for (const look of [{ x: 0, y: 0, z: -1 }, { x: 1, y: 0, z: 0 }]) {
+      const start = { x: 7, y: 64, z: -9 };
+      const once = afterMirror(start, size, t, mir, look);
+      const before = cells(start, size, t, mir);
+      const after = cells(once.origin, size, once.turns, once.mirrored);
+      const axis = look.z ? 2 : 3;
+      const sum = Math.min(...before.map((c) => c[axis])) + Math.max(...before.map((c) => c[axis]));
+      assert.deepEqual(after, before.map((c) => c.map((v, i) => (i === axis ? sum - v : v))));
+      assert.deepEqual(afterMirror(once.origin, size, once.turns, once.mirrored, look), { origin: start, turns: t, mirrored: mir });
+    }
+  }
+});
+
+test("mirrored models stay inside the structure", () => {
+  const mesh = { positions: [[8, 0, -8], [-40, 16, 8]], normals: [[1, 0, 0]], polys: [[[0, 0, 0], [1, 0, 1]]] };
+  const model = mirrorModel({ description: { identifier: "g" }, bones: [{ name: "a" }, { poly_mesh: mesh }] }, 4);
+  assert.deepEqual(model.bones[1].poly_mesh.positions, [[-56, 0, -8], [-8, 16, 8]]);
+  assert.equal(model.description.identifier, "g_mirrored");
 });
 
 test("counts what blocks really cost", () => {
@@ -281,8 +323,8 @@ test("picks the handle being looked at", () => {
   const center = { x: 0, y: 0, z: 0 };
   const eye = { x: 1, y: 2, z: 9 };
   const pick = (x, y, z) => pickHandle(center, eye, toward(eye, { x, y, z }))?.name;
-  assert.deepEqual([pick(2.2, 0, 0), pick(0, 2.2, 0), pick(0, 0, 0), pick(1.4, 0, 1.4), pick(8, 0, 0), pick(2, 4, 18)],
-    ["x", "y", "free", "turn", undefined, undefined]);
+  assert.deepEqual([pick(2.2, 0, 0), pick(0, 2.2, 0), pick(0, 0, 0), pick(0, 3.2, 0), pick(0, 4.1, 0), pick(8, 0, 0), pick(2, 4, 18)],
+    ["x", "y", "free", "turn", "mirror", undefined, undefined]);
   assert.equal(alongAxis(center, { x: 1, y: 0, z: 0 }, { x: -5, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }), undefined);
 });
 
@@ -341,7 +383,7 @@ test("the center cube carries it, the round handle turns it", async () => {
   assert.deepEqual(hologram.location, { x: 18.5, y: 64, z: 10.5 });
   await tap();
   player.eye = { x: 21, y: 66, z: 18 };
-  await lookAt(21.9, 65.5, 11.9);
+  await lookAt(20.5, 68.7, 10.5);
   await tap();
   assert.equal(hologram.getProperty("slib:rotation"), 1);
   assert.deepEqual(gizmos()[0].location, { x: 20.5, y: 65.5, z: 10.5 }, "turns around its middle");
@@ -359,4 +401,26 @@ test("the gizmo disappears with the wand, and is off while building", async () =
   await tap();
   await lookAt(12, 65.5, 0.5);
   assert.equal(hologram.location.x, 2.5);
+});
+
+test("a mirrored build matches the mirrored hologram", async () => {
+  mc.addStructure("slib:ell", [3, 1, 2], [
+    [0, 0, 0, m("stone"), {}], [1, 0, 0, m("stone"), {}], [2, 0, 0, m("oak_stairs"), { weirdo_direction: 0 }], [0, 0, 1, m("stone"), {}],
+  ]);
+  mc.STRUCTURE_LIST.push({ name: "ell", title: "Ell", size: [3, 1, 2] });
+  inventory.items[0] = Object.assign(inventory.getItem(2), { typeId: m("oak_stairs"), amount: 1 });
+  await use();
+  await press("Ell");
+  player.selectedSlotIndex = 5;
+  await use();
+  await press("Mirror");
+  await build();
+  await mc.tick(30);
+  assert.equal(mc.getBlock(2, 64, 0).permutation.getAllStates().weirdo_direction, 1);
+  assert.equal(mc.getBlock(4, 64, 1).typeId, m("stone"));
+  assert.equal(mc.getBlock(2, 64, 1).typeId, m("air"));
+  await use();
+  await press("Check for mistakes");
+  assert.match(last(), /4 correct, 0 missing, §c0 wrong block§r, §e0 wrong/);
+  mc.STRUCTURE_LIST.pop();
 });

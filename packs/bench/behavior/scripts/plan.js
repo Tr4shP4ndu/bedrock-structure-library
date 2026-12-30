@@ -1,5 +1,5 @@
 import { BlockPermutation, system, world } from "@minecraft/server";
-import { EMPTY, compare, itemFor, makeUnits, normalize, turnBlock } from "./blocks.js";
+import { EMPTY, compare, itemFor, makeUnits, mirrorBlock, normalize, turnBlock } from "./blocks.js";
 import { rotate } from "./rotate.js";
 
 /** @import { Block, Dimension, Vector3 } from "@minecraft/server" */
@@ -24,20 +24,20 @@ export function inBackground(work) {
 /** @type {Map<string, Promise<Plan>>} */
 const plans = new Map();
 
-/** @param {string} id Structure ID @param {number} turns */
-export function getPlan(id, turns) {
-  const key = `${id}/${turns}`;
+/** @param {string} id Structure ID @param {number} turns @param {boolean} mirrored */
+export function getPlan(id, turns, mirrored) {
+  const key = `${id}/${turns}/${mirrored}`;
   let plan = plans.get(key);
   if (!plan) {
-    plan = inBackground(() => makePlan(id, turns));
+    plan = inBackground(() => makePlan(id, turns, mirrored));
     plans.set(key, plan);
     plan.catch(() => plans.delete(key));
   }
   return plan;
 }
 
-/** @param {string} id @param {number} turns @returns {Generator<void, Plan, void>} */
-function* makePlan(id, turns) {
+/** @param {string} id @param {number} turns @param {boolean} mirrored @returns {Generator<void, Plan, void>} */
+function* makePlan(id, turns, mirrored) {
   const structure = world.structureManager.get(id);
   if (!structure) throw new Error(`structure ${id} was not found`);
   const { x: w, y: h, z: d } = structure.size;
@@ -51,8 +51,9 @@ function* makePlan(id, turns) {
         const permutation = structure.getBlockPermutation({ x, y, z });
         if (!permutation || EMPTY.has(permutation.type.id)) continue;
         const block = normalize(permutation.type.id, permutation.getAllStates());
-        const pos = rotate({ x, y, z }, turns);
-        const turned = turnBlock(block, turns);
+        const pos = rotate({ x: mirrored ? w - 1 - x : x, y, z }, turns);
+        const flipped = mirrored ? mirrorBlock(block) : block;
+        const turned = flipped && turnBlock(flipped, turns);
         if (turned) cells.push({ ...turned, pos });
         else cannotTurn.push({ ...block, pos });
       }

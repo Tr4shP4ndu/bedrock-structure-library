@@ -2,7 +2,7 @@
 import { rotate } from "./rotate.js";
 
 /** @typedef {{ x: number, y: number, z: number }} Vec */
-/** @typedef {{ name: "x" | "y" | "z" | "turn" | "free", hover: number, points: Vec[] }} Handle */
+/** @typedef {{ name: "x" | "y" | "z" | "turn" | "free" | "mirror", hover: number, points: Vec[] }} Handle */
 
 /** @param {Vec} a @param {Vec} b */
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
@@ -20,8 +20,9 @@ export const HANDLES = [
   { name: "x", hover: 1, points: arrow(AXES.x) },
   { name: "y", hover: 2, points: arrow(AXES.y) },
   { name: "z", hover: 3, points: arrow(AXES.z) },
-  { name: "turn", hover: 4, points: [{ x: 1.4, y: 0, z: 1.4 }] },
+  { name: "turn", hover: 4, points: [{ x: 0, y: 3.2, z: 0 }] },
   { name: "free", hover: 5, points: [ORIGIN] },
+  { name: "mirror", hover: 6, points: [{ x: 0, y: 4.1, z: 0 }] },
 ];
 
 /** Finds the handle being looked at. Aiming gets more forgiving with distance. @param {Vec} center @param {Vec} eye @param {Vec} look a unit vector */
@@ -60,3 +61,25 @@ export const pivotOf = ([w, , d], turns) => rotate({ x: Math.floor((w - 1) / 2),
 /** Where the first block goes when turning once clockwise around the middle. @param {Vec} origin @param {number[]} size @param {number} turns */
 export const originAfterTurn = (origin, size, turns) =>
   plus(plus(origin, pivotOf(size, turns)), pivotOf(size, (turns + 1) % 4), -1);
+
+/** The corner of the structure's box with the lowest x and z, relative to the first block. @param {number[]} size @param {number} turns */
+function lowCorner([w, , d], turns) {
+  const far = rotate({ x: w - 1, y: 0, z: d - 1 }, turns);
+  return { x: Math.min(0, far.x), y: 0, z: Math.min(0, far.z) };
+}
+
+/**
+ * Mirrors left to right as the player sees it, keeping the structure in the same box.
+ * Structures are mirrored along their own x axis before turning, so mirroring along the other axis adds half a turn.
+ * @param {Vec} origin @param {number[]} size @param {number} turns @param {boolean} mirrored @param {Vec} look
+ */
+export function afterMirror(origin, size, turns, mirrored, look) {
+  const flipsWorldX = Math.abs(look.z) >= Math.abs(look.x);
+  const ownAxisIsWorldX = turns % 2 === 0;
+  const newTurns = flipsWorldX === ownAxisIsWorldX ? turns : (turns + 2) % 4;
+  return {
+    origin: plus(plus(origin, lowCorner(size, turns)), lowCorner(size, newTurns), -1),
+    turns: newTurns,
+    mirrored: !mirrored,
+  };
+}

@@ -118,35 +118,41 @@ with open(f"{OUT}/textures/terrain_texture.json", "w") as f:
 
 # ---- Blueprint Wand and its gizmo ----
 
-COLORS = [(235, 64, 52), (88, 201, 70), (66, 120, 245), (250, 204, 50), (245, 248, 255)]  # x, y, z, turn, free
-save("gizmo", [[COLORS[min(4, x // 3)] for x in range(16)] for _ in range(16)])
+COLORS = [(235, 64, 52), (88, 201, 70), (66, 120, 245), (250, 204, 50), (245, 248, 255), (208, 84, 226)]  # x, y, z, turn, free, mirror
+save("gizmo", [[COLORS[min(5, x // 3)] for x in range(16)] for _ in range(16)])
 
 def handle(name, cubes):
     """Positions are in blocks. Entity models have x mirrored."""
     u = COLORS_AT[name]
-    faces = {f: {"uv": [u, 1], "uv_size": [1, 1]} for f in ("north", "south", "east", "west", "up", "down")}
+    faces = {f: {"uv": [u, 1], "uv_size": [0.5, 0.5]} for f in ("north", "south", "east", "west", "up", "down")}
     out = []
     for (x, y, z), (w, h, d) in cubes:
         out.append({"origin": [-(x + w) * 16, y * 16, z * 16], "size": [w * 16, h * 16, d * 16], "uv": faces})
     return out
 
-COLORS_AT = {"x": 1, "y": 4, "z": 7, "turn": 10, "free": 13}
+COLORS_AT = {"x": 1, "y": 4, "z": 7, "turn": 10, "free": 13, "mirror": 15}
 T, P = 0.06, 0.18  # half-thickness of shafts and tips
 parts = {
     "x": [((0.5, -T, -T), (1.6, 2 * T, 2 * T)), ((2.1, -P, -P), (0.36, 2 * P, 2 * P))],
     "y": [((-T, 0.5, -T), (2 * T, 1.6, 2 * T)), ((-P, 2.1, -P), (2 * P, 0.36, 2 * P))],
     "z": [((-T, -T, 0.5), (2 * T, 2 * T, 1.6)), ((-P, -P, 2.1), (2 * P, 2 * P, 0.36))],
-    # A curved arrow, seen from above, around a knob at 1.4, 1.4.
-    "turn": [((1.2, -0.2, 1.2), (0.4, 0.4, 0.4)), ((1.6, -T, 0.8), (0.14, 2 * T, 0.5)), ((0.8, -T, 1.6), (0.5, 2 * T, 0.14))],
+    # Rotate and mirror sit above the green arrow, where no other handle can line up with them.
+    "turn": [((-0.4, 3.12, -0.4), (0.8, 0.16, 0.16)), ((-0.4, 3.12, 0.24), (0.8, 0.16, 0.16)),
+             ((-0.4, 3.12, -0.24), (0.16, 0.16, 0.48)), ((0.24, 3.12, -0.24), (0.16, 0.16, 0.48)),
+             ((0.32, 3.0, -0.12), (0.24, 0.4, 0.24)), ((-0.56, 3.0, -0.12), (0.24, 0.4, 0.24))],
+    # Two halves on either side of a thin divider, readable from every side.
+    "mirror": [((-0.4, 3.9, -0.4), (0.26, 0.4, 0.26)), ((0.14, 3.9, -0.4), (0.26, 0.4, 0.26)),
+               ((-0.4, 3.9, 0.14), (0.26, 0.4, 0.26)), ((0.14, 3.9, 0.14), (0.26, 0.4, 0.26)),
+               ((-0.04, 3.75, -0.04), (0.08, 0.7, 0.08))],
     "free": [((-0.24, -0.24, -0.24), (0.48, 0.48, 0.48))],
 }
-pivots = {"turn": [-1.4 * 16, 0, 1.4 * 16]}
+pivots = {"turn": [0, 3.2 * 16, 0], "mirror": [0, 4.1 * 16, 0]}
 bones = [{"name": "all", "pivot": [0, 0, 0]}] + [
     {"name": n, "parent": "all", "pivot": pivots.get(n, [0, 0, 0]), "cubes": handle(n, c)} for n, c in parts.items()]
 with open(f"{OUT}/models/entity/slib_gizmo.geo.json", "w") as f:
     json.dump({"format_version": "1.12.0", "minecraft:geometry": [{
         "description": {"identifier": "geometry.slib.gizmo", "texture_width": 16, "texture_height": 16,
-                        "visible_bounds_width": 8, "visible_bounds_height": 8, "visible_bounds_offset": [0, 0, 0]},
+                        "visible_bounds_width": 8, "visible_bounds_height": 12, "visible_bounds_offset": [0, 0, 0]},
         "bones": bones}]}, f, indent=1)
 
 def save_icon(name, rows, colors):

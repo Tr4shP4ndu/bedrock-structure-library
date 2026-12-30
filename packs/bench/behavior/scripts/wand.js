@@ -1,7 +1,7 @@
 import { system, world } from "@minecraft/server";
 import { isBuilding } from "./build.js";
 import { AXES, alongAxis, pickHandle, pivotOf, plus } from "./gizmo.js";
-import { TOO_FAR, findHologram, locationKey, moveHologram, numberOf, originOf, syncStructure, turnHologram } from "./hologram.js";
+import { TOO_FAR, findHologram, locationKey, mirrorHologram, moveHologram, numberOf, originOf, syncStructure, turnHologram } from "./hologram.js";
 
 /** @import { Block, Entity, Player, Vector3 } from "@minecraft/server" */
 /** @typedef {{ name: "x" | "y" | "z" | "free", from: Vector3, center: Vector3, start: number }} Drag */
@@ -75,8 +75,9 @@ export function tapWand(player) {
   const handle = pickHandle(center, eye, look);
   if (!handle) return;
   player.playSound("random.click");
-  if (handle.name === "turn") {
-    if (!turnHologram(hologram, structure)) player.onScreenDisplay.setActionBar(TOO_FAR);
+  if (handle.name === "turn" || handle.name === "mirror") {
+    const done = handle.name === "turn" ? turnHologram(hologram, structure) : mirrorHologram(hologram, structure, look);
+    if (!done) player.onScreenDisplay.setActionBar(TOO_FAR);
     return;
   }
   const start = handle.name === "free" ? 0 : alongAxis(center, AXES[handle.name], eye, look);
@@ -128,7 +129,7 @@ function update(player) {
   if (!session.drag) {
     const handle = pickHandle(center, player.getHeadLocation(), player.getViewDirection());
     hover = handle?.hover ?? 0;
-    if (handle) player.onScreenDisplay.setActionBar(handle.name === "turn" ? "Tap to rotate" : "Tap to grab");
+    if (handle) player.onScreenDisplay.setActionBar({ turn: "Tap to rotate", mirror: "Tap to mirror" }[String(handle.name)] ?? "Tap to grab");
   }
 
   if (!session.gizmo?.isValid) session.gizmo = player.dimension.spawnEntity(GIZMO, center);

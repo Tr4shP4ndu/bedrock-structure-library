@@ -25,6 +25,9 @@
         },
         "free": {
           "scale": "q.property('slib:hover') == 5 ? 1.35 : 1"
+        },
+        "mirror": {
+          "scale": "q.property('slib:hover') == 6 ? 1.35 : 1"
         }
       }
     }
