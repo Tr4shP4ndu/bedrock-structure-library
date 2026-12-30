@@ -4,7 +4,7 @@
     "description": {
       "identifier": "slib:wand",
       "menu_category": {
-        "category": "equipment"
+        "category": "items"
       }
     },
     "components": {

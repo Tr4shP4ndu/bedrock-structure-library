@@ -1,6 +1,6 @@
 import { system, world } from "@minecraft/server";
 import { isBuilding, prettyName, startBuilding, stopBuilding } from "./build.js";
-import { buildsForFree, countInventory, emptyStore, feedNeeded, feedSlot, readStore, usableItem } from "./items.js";
+import { buildsForFree, countInventory, emptyStore, feedNeeded, feedSlot, giveTools, readStore, usableItem } from "./items.js";
 import { showForm } from "./forms.js";
 import { HOLOGRAM, TOO_FAR, findHologram, isMirrored, locationKey, mirrorHologram, moveHologram, numberOf, originOf, showHologram, syncStructure, turnHologram } from "./hologram.js";
 import { getPlan, survey } from "./plan.js";
@@ -52,6 +52,12 @@ function takeOut(player, bench) {
 
 // ---- Menus ----
 
+/** Creative players can take the tools from the bench; others craft them. @param {Player} player @returns {[string, () => unknown][]} */
+const toolButtons = (player) =>
+  buildsForFree(player)
+    ? [["Get tools", () => player.sendMessage(giveTools(player) ? "§aYou got the bench's tools." : "§eYou already have both tools.")]]
+    : [];
+
 /**
  * Shows a bench menu. Nothing happens if the bench or hologram disappears while it is open.
  * @param {Player} player @param {Block} bench @param {Entity | undefined} hologram @param {string} title @param {string} body
@@ -69,6 +75,7 @@ function chooseStructure(player, bench, hologram) {
   }]);
   if (hologram) buttons.push(["Back", () => openBench(player, bench)]);
   else if (readStore(bench).size) buttons.push(["Take items out", () => takeOut(player, bench)]);
+  if (!hologram) buttons.push(...toolButtons(player));
   return showMenu(player, bench, hologram, "Structure Bench", "Choose a structure to build.", buttons);
 }
 
@@ -106,6 +113,7 @@ async function openBench(player, bench) {
     ["Next layer up", () => setLayer(layer + 1 < height ? layer + 1 : -1)],
   );
   if (layer >= 0) buttons.push(["Show all layers", () => setLayer(-1)]);
+  buttons.push(...toolButtons(player));
   buttons.push(["Remove hologram", () => {
     stopBuilding(hologram.id);
     hologram.remove();

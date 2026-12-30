@@ -98,3 +98,15 @@ export function emptyStore(bench, player) {
 
 /** @param {Player} player */
 export const buildsForFree = (player) => player.getGameMode() === GameMode.Creative;
+
+/** Gives the player the tools they aren't already carrying. @param {Player} player @returns {number} how many were given */
+export function giveTools(player) {
+  const carried = new Set();
+  for (let i = 0; i < (inventoryOf(player)?.size ?? 0); i++) carried.add(inventoryOf(player)?.getItem(i)?.typeId);
+  const missing = ["slib:wand", "slib:scanner"].filter((id) => !carried.has(id));
+  for (const id of missing) {
+    const rest = inventoryOf(player)?.addItem(new ItemStack(id, 1));
+    if (rest) player.dimension.spawnItem(rest, player.location);
+  }
+  return missing.length;
+}

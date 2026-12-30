@@ -4,7 +4,7 @@
     "description": {
       "identifier": "slib:scanner",
       "menu_category": {
-        "category": "equipment"
+        "category": "items"
       }
     },
     "components": {

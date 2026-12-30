@@ -499,3 +499,16 @@ test("tapping the air uses the block being looked at", async () => {
   assert.match(mc.forms.at(-1).bodyText, /1 x 1 x 1/);
   await press("Start again");
 });
+
+test("creative players can take each tool once from the bench", async () => {
+  await use();
+  assert.ok(!mc.forms.at(-1).buttons.includes("Get tools"), "survival players craft them");
+  await close();
+  player.getGameMode = () => "Creative";
+  for (let i = 0; i < 2; i++) {
+    await use();
+    await press("Get tools");
+  }
+  assert.deepEqual(inventory.items.filter((i) => i?.typeId.startsWith("slib:")).map((i) => i.typeId), ["slib:wand", "slib:scanner"]);
+  assert.match(last(), /already have/);
+});
