@@ -89,7 +89,7 @@ export async function loadLibrary(dir, limits) {
         warnings.push(`${file}: ${info.blockCount} blocks may run slowly on phones`);
       }
       const meta = files.includes(`${name}.json`) ? await readMeta(path.join(dir, `${name}.json`)) : {};
-      structures.push({ name, file, bytes, title: name.replaceAll(/[-_]+/g, " "), ...meta, ...info });
+      structures.push({ name, file, bytes, title: name.replaceAll(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), ...meta, ...info });
     } catch (e) {
       errors.push(`${file}: ${e.message}`);
     }

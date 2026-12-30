@@ -4,6 +4,9 @@
   "texture_data": {
     "slib_wand": {
       "textures": "textures/slib/wand"
+    },
+    "slib_scanner": {
+      "textures": "textures/slib/scanner"
     }
   }
 }

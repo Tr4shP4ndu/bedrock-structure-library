@@ -2,3 +2,4 @@ tile.slib:bench.name=Structure Bench
 entity.slib:hologram.name=Structure Hologram
 entity.slib:gizmo.name=Hologram Gizmo
 item.slib:wand=Blueprint Wand
+item.slib:scanner=Blueprint Scanner

@@ -4,6 +4,7 @@ import * as mc from "./fake-minecraft.mjs";
 import { compare, itemCount, itemFor, makeUnits, mirrorBlock, normalize, turnBlock } from "../packs/bench/behavior/scripts/blocks.js";
 import { mirrorModel } from "../scripts/lib/hologram.mjs";
 import { afterMirror, alongAxis, originAfterTurn, pickHandle } from "../packs/bench/behavior/scripts/gizmo.js";
+import { outline, regionOf, toName } from "../packs/bench/behavior/scripts/region.js";
 import { rotate } from "../packs/bench/behavior/scripts/rotate.js";
 
 const m = (id) => `minecraft:${id}`;
@@ -111,7 +112,7 @@ mc.startup.forEach((f) => f({ blockComponentRegistry: { registerCustomComponent:
 let inventory, player, bench;
 let players = 0;
 beforeEach(() => {
-  mc.blocks.clear(); mc.saved.clear();
+  mc.blocks.clear(); mc.saved.clear(); mc.worldStructures.clear();
   for (const list of [mc.forms, mc.messages, mc.dropped]) list.length = 0;
   mc.entities.forEach((e) => (e.isValid = false));
   mc.failPlacing.id = undefined;
@@ -423,4 +424,78 @@ test("a mirrored build matches the mirrored hologram", async () => {
   await press("Check for mistakes");
   assert.match(last(), /4 correct, 0 missing, §c0 wrong block§r, §e0 wrong/);
   mc.STRUCTURE_LIST.pop();
+});
+
+// ---- Scanner ----
+
+test("makes safe names, and outlines stay on the region's edges", () => {
+  assert.deepEqual(["Casa do João!", "  My--House 2 ", "???", "x".repeat(60)].map(toName), ["casa_do_joao", "my_house_2", "", "x".repeat(40)]);
+  const points = outline(regionOf({ x: 3, y: 5, z: 1 }, { x: 0, y: 5, z: 40 }), 160);
+  assert.ok(points.length > 40 && points.length <= 180, String(points.length));
+  for (const p of points) {
+    const edges = [p.x === 0 || p.x === 4, p.y === 5 || p.y === 6, p.z === 1 || p.z === 41];
+    assert.ok(edges.filter(Boolean).length >= 2);
+  }
+});
+
+/** One tap on a block arrives as two events. */
+async function scan(x, y, z) {
+  const itemStack = { typeId: "slib:scanner" };
+  mc.events.itemUse.forEach((f) => f({ source: player, itemStack }));
+  const event = { player, itemStack, block: mc.getBlock(x, y, z), cancel: false };
+  mc.events.playerInteractWithBlock.forEach((f) => f(event));
+  assert.equal(event.cancel, true);
+  await mc.tick(12);
+}
+async function type(text) {
+  mc.forms.pop().resolve({ formValues: [text] });
+  await mc.tick(3);
+}
+
+test("scans a region and saves it in the world under a name", async () => {
+  await scan(5, 64, 5);
+  await scan(2, 66, 9);
+  assert.equal(mc.forms.length, 0);
+  await scan(0, 0, 0);
+  assert.match(mc.forms.at(-1).bodyText, /4 x 3 x 5/);
+  await press("Add a layer on top");
+  await press("Save");
+  await type("Big Barn");
+  assert.deepEqual([...mc.worldStructures], [["slib_saved:big_barn", {
+    from: { x: 2, y: 64, z: 5 }, to: { x: 5, y: 67, z: 9 }, options: { includeEntities: false, saveMode: "World" },
+  }]]);
+  assert.match(last(), /Saved Big Barn \(4 x 4 x 5\)/);
+});
+
+test("asks before replacing, and refuses regions that are too big or far away", async () => {
+  mc.worldStructures.set("slib_saved:barn", "old");
+  await scan(0, 64, 0);
+  await scan(90, 64, 0);
+  assert.match(last(), /biggest/);
+  await scan(3, 64, 0);
+  await scan(3, 64, 0);
+  await press("Save");
+  await type("barn");
+  assert.equal(mc.worldStructures.get("slib_saved:barn"), "old");
+  mc.dimension.loaded = () => false;
+  await press("Replace");
+  assert.match(last(), /too far away/);
+  assert.equal(mc.worldStructures.get("slib_saved:barn"), "old");
+  mc.dimension.loaded = () => true;
+  await scan(3, 64, 0);
+  await press("Save");
+  await type("barn");
+  await press("Replace");
+  assert.notEqual(mc.worldStructures.get("slib_saved:barn"), "old");
+});
+
+test("tapping the air uses the block being looked at", async () => {
+  player.sees = { block: mc.getBlock(7, 70, 7), face: "Up" };
+  for (let i = 0; i < 2; i++) {
+    mc.events.itemUse.forEach((f) => f({ source: player, itemStack: { typeId: "slib:scanner" } }));
+    await mc.tick(12);
+  }
+  await scan(1, 1, 1);
+  assert.match(mc.forms.at(-1).bodyText, /1 x 1 x 1/);
+  await press("Start again");
 });

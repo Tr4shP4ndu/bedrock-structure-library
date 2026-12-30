@@ -1,9 +1,10 @@
 import { system, world } from "@minecraft/server";
-import { ActionFormData, FormCancelationReason } from "@minecraft/server-ui";
 import { isBuilding, prettyName, startBuilding, stopBuilding } from "./build.js";
 import { buildsForFree, countInventory, emptyStore, feedNeeded, feedSlot, readStore, usableItem } from "./items.js";
+import { showForm } from "./forms.js";
 import { HOLOGRAM, TOO_FAR, findHologram, isMirrored, locationKey, mirrorHologram, moveHologram, numberOf, originOf, showHologram, syncStructure, turnHologram } from "./hologram.js";
 import { getPlan, survey } from "./plan.js";
+import { SCANNER, startScanners, tapScanner, tapScannerOnBlock } from "./scanner.js";
 import { STRUCTURES } from "./structures.js";
 import { GIZMO, holdsWand, isGizmoInUse, linkWand, startWands, tapWand } from "./wand.js";
 
@@ -52,22 +53,12 @@ function takeOut(player, bench) {
 // ---- Menus ----
 
 /**
- * Shows a menu and runs the chosen action. The bench or hologram may disappear while it is open.
+ * Shows a bench menu. Nothing happens if the bench or hologram disappears while it is open.
  * @param {Player} player @param {Block} bench @param {Entity | undefined} hologram @param {string} title @param {string} body
  * @param {[label: string, action: () => unknown][]} buttons
  */
-async function showMenu(player, bench, hologram, title, body, buttons) {
-  const form = new ActionFormData().title(title).body(body);
-  for (const [label] of buttons) form.button(label);
-  let response = await form.show(player);
-  for (let i = 0; i < 10 && response.cancelationReason === FormCancelationReason.UserBusy; i++) {
-    await system.waitTicks(5);
-    response = await form.show(player);
-  }
-  if (response.selection === undefined) return;
-  if (!bench.isValid || bench.typeId !== BENCH || (hologram && !hologram.isValid)) return;
-  await buttons[response.selection][1]();
-}
+const showMenu = (player, bench, hologram, title, body, buttons) =>
+  showForm(player, title, body, buttons, () => bench.isValid && bench.typeId === BENCH && (!hologram || hologram.isValid));
 
 /** @param {Player} player @param {Block} bench @param {Entity} [hologram] the one being replaced */
 function chooseStructure(player, bench, hologram) {
@@ -313,12 +304,19 @@ world.afterEvents.entityLoad.subscribe(({ entity }) => {
 
 world.afterEvents.itemUse.subscribe(({ source, itemStack }) => {
   if (itemStack.typeId === "slib:wand") tapWand(source);
+  if (itemStack.typeId === SCANNER) tapScanner(source);
 });
-// Tapping a block with the wand works the gizmo too, instead of opening chests or doors behind it.
+// Tapping a block with a tool uses the tool, instead of opening chests or doors.
 world.beforeEvents.playerInteractWithBlock.subscribe((event) => {
-  const { player, block } = event;
-  if (event.itemStack?.typeId !== "slib:wand" || block.typeId === BENCH) return;
-  event.cancel = true;
-  system.run(() => tapWand(player));
+  const { player, block, itemStack } = event;
+  if (itemStack?.typeId === SCANNER) {
+    event.cancel = true;
+    const { location } = block;
+    system.run(() => tapScannerOnBlock(player, location));
+  } else if (itemStack?.typeId === "slib:wand" && block.typeId !== BENCH) {
+    event.cancel = true;
+    system.run(() => tapWand(player));
+  }
 });
 startWands();
+startScanners();

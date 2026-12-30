@@ -7,6 +7,17 @@ Turns `.mcstructure` files into a Minecraft Bedrock pack that shows them as holo
 2. Optional: add `stone-bridge.json` with `title`, `author` and `description`.
 3. Push to `main`. GitHub checks the files and publishes a release containing both packs.
 
+### Bring builds over from a world
+This works from iPhone, which can no longer export `.mcstructure` files.
+
+1. **Copy the world first**, and use the copy: the Structure Bench turns off achievements in worlds that use it.
+2. Turn on the Structure Bench in the copy and get a **Blueprint Scanner** (paper above lapis lazuli above a stick, or the creative menu).
+3. Tap two opposite corners of a build, adjust the height, then choose **Save this region** and name it.
+4. In the world's settings, export the world, and send the `.mcworld` file to a computer.
+5. Run `npm run import -- "My World.mcworld"`, then push the new files in `structures/`.
+
+Structures saved with Structure Blocks are imported too. Only the structures are copied, not the rest of the world, but they include sign text and chest contents, so check before publishing. Never upload the `.mcworld` file itself to a public repository.
+
 ## Use it on iPhone
 1. Download `structure-guide.mcpack` from the latest release and open it in Minecraft.
 2. Turn it on under the world's **Resource Packs**, then place an armor stand.

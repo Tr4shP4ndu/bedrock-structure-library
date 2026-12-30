@@ -84,7 +84,7 @@ test("uses the title from the details file, or the file name", async (t) => {
     await writeFile(path.join(dir, "hut.json"), '{"title":"My Hut"}');
   });
   assert.deepEqual(r.errors, []);
-  assert.deepEqual(r.structures.map((s) => s.title), ["big barn", "My Hut"]);
+  assert.deepEqual(r.structures.map((s) => s.title), ["Big Barn", "My Hut"]);
 });
 
 const fakePack = (...types) =>

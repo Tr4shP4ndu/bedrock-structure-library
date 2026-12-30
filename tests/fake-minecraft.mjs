@@ -8,6 +8,7 @@ export const startup = [];
 export const forms = [];
 export const messages = [];
 export const structures = new Map();
+export const worldStructures = new Map();
 export const blocks = new Map();
 export const entities = [];
 export let failPlacing = { id: undefined };
@@ -87,6 +88,10 @@ const system = {
   runInterval(f, ticks) { intervals.set(nextId, { f, ticks, left: ticks }); return nextId++; },
   clearRun(id) { intervals.delete(id); },
   waitTicks: async () => {},
+  runTimeout(f, ticks) {
+    const id = nextId++;
+    intervals.set(id, { f: () => { intervals.delete(id); f(); }, ticks, left: ticks });
+  },
 };
 /** Runs the game for a while. */
 export async function tick(count = 1) {
@@ -99,11 +104,19 @@ export async function tick(count = 1) {
 }
 
 const server = {
-  system, ItemStack, BlockPermutation: Permutation, GameMode: { Creative: "Creative", Survival: "Survival" },
+  system, ItemStack, BlockPermutation: Permutation, StructureSaveMode: { World: "World" }, GameMode: { Creative: "Creative", Survival: "Survival" },
   world: {
     getDynamicProperty: (k) => saved.get(k),
     setDynamicProperty: (k, v) => (v === undefined ? saved.delete(k) : saved.set(k, v)),
-    structureManager: { get: (id) => structures.get(id) }, afterEvents: { entityLoad: { subscribe() {} }, playerLeave: { subscribe() {} }, itemUse: { subscribe: (f) => events.itemUse.push(f) } },
+    structureManager: {
+      get: (id) => structures.get(id),
+      getWorldStructureIds: () => [...worldStructures.keys()],
+      delete: (id) => worldStructures.delete(id),
+      createFromWorld(id, _dimension, from, to, options) {
+        if (worldStructures.has(id)) throw new Error("already exists");
+        worldStructures.set(id, { from, to, options });
+      },
+    }, afterEvents: { entityLoad: { subscribe() {} }, playerLeave: { subscribe() {} }, itemUse: { subscribe: (f) => events.itemUse.push(f) } },
     beforeEvents: { playerInteractWithBlock: { subscribe: (f) => events.playerInteractWithBlock.push(f) } },
     getAllPlayers: () => players },
 };
@@ -114,7 +127,12 @@ class ActionFormData {
   button(b) { this.buttons.push(b); return this; }
   show() { return new Promise((resolve) => forms.push({ ...this, resolve })); }
 }
-globalThis.__fake = { "@minecraft/server": server, "@minecraft/server-ui": { ActionFormData, FormCancelationReason: { UserBusy: "UserBusy" } } };
+class ModalFormData {
+  title(t) { this.titleText = t; return this; }
+  textField(label) { this.label = label; return this; }
+  show() { return new Promise((resolve) => forms.push({ ...this, resolve })); }
+}
+globalThis.__fake = { "@minecraft/server": server, "@minecraft/server-ui": { ActionFormData, ModalFormData, FormCancelationReason: { UserBusy: "UserBusy" } } };
 export const STRUCTURE_LIST = (globalThis.__structures = []);
 
 registerHooks({
