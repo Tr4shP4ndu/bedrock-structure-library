@@ -149,11 +149,3 @@ export function giveItems(player, id, amount) {
     if (rest) player.dimension.spawnItem(rest, player.location);
   }
 }
-
-/** Gives one of these, unless the player has one. @param {Player} player @param {string} id @returns {boolean} */
-export function giveOnce(player, id) {
-  const container = inventoryOf(player);
-  for (let i = 0; i < (container?.size ?? 0); i++) if (container?.getItem(i)?.typeId === id) return false;
-  giveItems(player, id, 1);
-  return true;
-}

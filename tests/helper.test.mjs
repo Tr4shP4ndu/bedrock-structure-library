@@ -4,7 +4,8 @@ import * as mc from "./fake-minecraft.mjs";
 import { helperResourceFiles } from "../scripts/lib/helper.mjs";
 
 const { HELPER, helpersVisit, onBuilt, setHelpersVisit, startHelpers } = await import("../packs/bench/behavior/scripts/helpers.js");
-startHelpers();
+const asked = [];
+startHelpers((who, helper) => asked.push([who.id, helper.id]));
 
 let player, bench, inventory;
 const helpers = () => mc.dimension.getEntities({ type: HELPER });
@@ -63,13 +64,11 @@ test("a visitor leaves after five minutes, unless it is tamed", async () => {
   await tap(helper);
   assert.equal(helper.getDynamicProperty("owner"), "me");
   assert.match(mc.messages.at(-1), /You have a little fella/);
-  assert.equal(inventory.total("slib:camera"), 1, "it gives its camera");
-  inventory.items.fill(undefined);
   player.isSneaking = true;
   const event = { player, target: helper, cancel: false };
   for (const f of mc.events.beforeTouch) f(event);
   assert.ok(event.cancel, "sneaking doesn't make it sit");
-  assert.equal(inventory.total("slib:camera"), 1, "and gives another");
+  assert.deepEqual(asked, [["me", helper.id]], "it is asked to build instead");
   const count = mc.messages.length;
   await tap(helper);
   assert.equal(mc.messages.length, count, "only said once");
@@ -125,7 +124,7 @@ function think() {
   const turn = (f) => (a) => f((a * Math.PI) / 180);
   const math = { min: Math.min, max: Math.max, exp: Math.exp, sin: turn(Math.sin), cos: turn(Math.cos), mod: (a, b) => a % b, lerp: (a, b, t) => a + (b - a) * t, clamp: (x, a, b) => Math.min(b, Math.max(a, x)),
     random_integer: (a, b) => a + Math.floor(Math.random() * (b - a + 1)) };
-  const v = {}, q = { delta_time: 0.05, modified_move_speed: 0, is_sitting: 0, property: () => q.cheers };
+  const v = {}, q = { delta_time: 0.05, modified_move_speed: 0, is_sitting: 0, property: (name) => name === "slib:cheer" && q.cheers };
   const run = (lines) => new Function("v", "q", "math", lines.join("\n"))(v, q, math);
   run(scripts.initialize);
   return { v, q, pass: (ticks) => { for (let i = 0; i < ticks; i++) run(scripts.pre_animation); } };

@@ -1,6 +1,5 @@
 // The little fellas: workers that come to look at a finished build, and can be tamed. How they fly, follow and sit is in entities/helper.json.
 import { GameMode, system, world } from "@minecraft/server";
-import { giveOnce } from "./items.js";
 
 /** @import { Block, Dimension, Entity, Player, Vector3 } from "@minecraft/server" */
 
@@ -44,7 +43,7 @@ function puff(dimension, particle, at, sound) {
   }
 }
 
-/** When each player last asked for the camera, because holding a finger down repeats it. @type {Map<string, number>} */
+/** When each player last asked theirs to build, because holding a finger down repeats it. @type {Map<string, number>} */
 const asked = new Map();
 /** @type {Map<string, number>} helper ID to the tick at which it stops cheering */
 const cheering = new Map();
@@ -61,15 +60,30 @@ function cheer(helper) {
   }, CHEER_TICKS);
 }
 
-/** Whether the player's own little fella is close. @param {Player} player @param {number} range */
-export const hasPetNear = (player, range) =>
-  player.dimension.getEntities({ type: HELPER }).some((helper) => helper.getDynamicProperty("owner") === player.id && distance(helper.location, player.location) <= range);
+/** The player's own little fella that is closest. @param {Player} player @param {number} range @returns {Entity | undefined} */
+export const petNear = (player, range) =>
+  player.dimension.getEntities({ type: HELPER })
+    .filter((helper) => helper.getDynamicProperty("owner") === player.id && distance(helper.location, player.location) <= range)
+    .sort((a, b) => distance(a.location, player.location) - distance(b.location, player.location))[0];
 
-/** @param {Player} player */
-function giveCamera(player) {
-  const isGiven = giveOnce(player, "slib:camera");
-  player.onScreenDisplay.setActionBar(isGiven ? "§dYour little fella gave you its Free Camera" : "§eYou already have the Free Camera");
-  if (isGiven) player.playSound("random.pop");
+/** @param {Player} player @param {number} range */
+export const hasPetNear = (player, range) => !!petNear(player, range);
+
+/** Those that are building with the Free Camera. They stay where they are, out of sight, so they still sit or follow afterwards. @type {Set<string>} */
+const building = new Set();
+
+/** @param {Entity} helper */
+export function goBuild(helper) {
+  building.add(helper.id);
+  helper.setProperty("slib:away", true);
+}
+
+/** @param {Entity} helper */
+export function comeBack(helper) {
+  building.delete(helper.id);
+  if (!helper.isValid) return;
+  helper.setProperty("slib:away", false);
+  puff(helper.dimension, "slib:spark", helper.location, "random.pop");
 }
 
 /** @param {Entity} helper */
@@ -112,6 +126,7 @@ export function onBuilt(player, bench, placed) {
 function passTime() {
   for (const helper of loadedHelpers()) {
     if (helper.getProperty("slib:cheer") && !cheering.has(helper.id)) helper.setProperty("slib:cheer", false); // the game was closed while it cheered
+    if (helper.getProperty("slib:away") && !building.has(helper.id)) helper.setProperty("slib:away", false); // or while it was building
     const left = timeLeft(helper);
     if (left === undefined) continue;
     if (helper.getComponent("minecraft:is_tamed")) helper.setDynamicProperty("timeLeft", undefined);
@@ -127,8 +142,7 @@ function onTouched(player, helper) {
   helper.setDynamicProperty("timeLeft", undefined);
   puff(helper.dimension, "slib:burst", helper.location, "random.levelup");
   cheer(helper);
-  player.sendMessage("§aYou have a little fella!§r It follows you. Tap it to let it wait, and tap again to go on. A Name Tag gives it a name.\nIt also gave you its §dFree Camera§r: tap a block with it to build from a distance. Sneak and tap your little fella if you ever need another.");
-  giveCamera(player);
+  player.sendMessage("§aYou have a little fella!§r It follows you. Tap it to let it wait, and tap again to go on. A Name Tag gives it a name.\n§dSneak and tap it to build together:§r it flies around with the Free Camera and places your blocks for you.");
 }
 
 /** Nothing hurts them, so this is how to let one go. @param {Player} player @param {Entity} helper */
@@ -137,20 +151,23 @@ function onHit(player, helper) {
   if (player.isSneaking && player.getGameMode() === GameMode.Creative && (owner === undefined || owner === player.id)) sendAway(helper);
 }
 
-export function startHelpers() {
+/** @param {(player: Player, helper: Entity) => void} onAsked what to do when a player sneaks and taps their own */
+export function startHelpers(onAsked) {
   system.runInterval(passTime, CHECK_EVERY * 20);
   world.afterEvents.playerInteractWithEntity.subscribe(({ player, target }) => {
     // A moment later, when the game has changed it into a pet.
     if (target.isValid && target.typeId === HELPER) system.runTimeout(() => onTouched(player, target), 2);
   });
-  // Sneaking asks for the camera, instead of letting it sit or stand up.
+  // Sneaking asks it to build, instead of letting it sit or stand up.
   world.beforeEvents.playerInteractWithEntity.subscribe((event) => {
     const { player, target } = event;
     if (event.cancel || !player.isSneaking || target.typeId !== HELPER || target.getDynamicProperty("owner") !== player.id) return;
     event.cancel = true;
     if (system.currentTick - (asked.get(player.id) ?? -100) < 10) return;
     asked.set(player.id, system.currentTick);
-    system.run(() => player.isValid && giveCamera(player));
+    system.run(() => {
+      if (player.isValid && target.isValid) onAsked(player, target);
+    });
   });
   world.afterEvents.entityHitEntity.subscribe(({ damagingEntity, hitEntity }) => {
     if (hitEntity.isValid && hitEntity.typeId === HELPER && damagingEntity.typeId === "minecraft:player") onHit(/** @type {Player} */ (damagingEntity), hitEntity);

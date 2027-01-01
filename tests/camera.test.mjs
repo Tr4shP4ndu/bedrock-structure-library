@@ -3,7 +3,7 @@ import { beforeEach, test } from "node:test";
 import * as mc from "./fake-minecraft.mjs";
 import { frontOf, nextTurn, placedFrom, turnsOf } from "../packs/bench/behavior/scripts/turning.js";
 
-const { isInCamera, startCamera, startCameras } = await import("../packs/bench/behavior/scripts/camera.js");
+const { askToBuild, isInCamera, startCamera, startCameras } = await import("../packs/bench/behavior/scripts/camera.js");
 startCameras();
 const m = (name) => `minecraft:${name}`;
 const resolve = globalThis.__fake["@minecraft/server"].BlockPermutation.resolve;
@@ -15,6 +15,11 @@ globalThis.__fake["@minecraft/server"].BlockPermutation.resolve = (id, states) =
 let player, inventory, said, locked, view, stick, jumps, pet, n = 0;
 const tapAir = async () => {
   for (const f of mc.events.itemUse) f({ source: player, itemStack: { typeId: "slib:camera" } });
+  await mc.tick(8);
+};
+/** Asks the little fella, which is beside the block that the tests build on. */
+const begin = async () => {
+  askToBuild(player, pet);
   await mc.tick(8);
 };
 const tapBlock = async (x, y, z, blockFace = "Up") => {
@@ -41,13 +46,13 @@ beforeEach(() => {
     inputPermissions: { setPermissionCategory: (c, on) => (on ? locked.delete(c) : locked.add(c)) },
     inputInfo: { getMovementVector: () => stick, getButtonState: (b) => (b === "Jump" && jumps ? "Pressed" : "Released") } };
   mc.players.splice(0, Infinity, player);
-  pet = mc.dimension.spawnEntity("slib:helper", { x: 2, y: 65, z: 0 });
+  pet = mc.dimension.spawnEntity("slib:helper", { x: 0.5, y: 64.2, z: 5.5 });
   pet.setDynamicProperty("owner", player.id);
   mc.setBlock({ x: 0, y: 63, z: 5 }, m("stone"), {});
 });
 
-test("starts beside the tapped block, and an empty slot gives everything back", async () => {
-  await tapBlock(0, 63, 5);
+test("starts where the little fella is, and an empty slot gives everything back", async () => {
+  await begin();
   assert.ok(isInCamera(player));
   assert.deepEqual(cursor(), [0, 64, 5]);
   assert.deepEqual(view, { x: 0.5, y: 64.5, z: -2.5 }, "looks at the block from eight blocks away");
@@ -59,7 +64,7 @@ test("starts beside the tapped block, and an empty slot gives everything back", 
 });
 
 test("flies smoothly for as long as a button is held, then settles on a whole block", async () => {
-  await tapBlock(0, 63, 5);
+  await begin();
   jumps = true;
   await mc.tick(20);
   jumps = false;
@@ -87,7 +92,7 @@ test("flies smoothly for as long as a button is held, then settles on a whole bl
 });
 
 test("a quick press moves one block", async () => {
-  await tapBlock(0, 63, 5);
+  await begin();
   for (const [button, height] of [["Jump", 65], ["Jump", 66], ["Sneak", 65]]) {
     for (const f of mc.events.buttons) f({ player, button, newButtonState: "Pressed" });
     await mc.tick(25);
@@ -97,13 +102,13 @@ test("a quick press moves one block", async () => {
 
 test("sneaking before the start doesn't count as going down", async () => {
   player.isSneaking = true;
-  await tapBlock(0, 63, 5);
+  await begin();
   await mc.tick(20);
   assert.equal(cursor()[1], 64);
 });
 
 test("places blocks from the inventory, and takes its own away again", async () => {
-  await tapBlock(0, 63, 5);
+  await begin();
   await tapAir();
   assert.equal(at(0, 64, 5), m("stone"));
   assert.equal(inventory.total(m("stone")), 1);
@@ -123,7 +128,7 @@ const swing = async (swingSource = "Attack") => {
 
 test("the attack button turns the block, and that is remembered", async () => {
   inventory.items[5] = { typeId: m("observer"), amount: 9, maxAmount: 64 };
-  await tapBlock(0, 63, 5);
+  await begin();
   player.selectedSlotIndex = 5;
   await mc.tick(4);
   const facing = (x = 0) => mc.getBlock(x, 64, 5).permutation.getState("minecraft:facing_direction");
@@ -147,7 +152,7 @@ test("the attack button turns the block, and that is remembered", async () => {
   player.selectedSlotIndex = 4;
   await mc.tick(2);
   player.selectedSlotIndex = 0;
-  await tapBlock(0, 63, 5);
+  await begin();
   player.selectedSlotIndex = 5;
   await mc.tick(4);
   await tapAir();
@@ -179,7 +184,7 @@ test("turning goes through every direction once, and the arrow shows the front",
 });
 
 test("picking a block keeps the camera in hand", async () => {
-  await tapBlock(0, 63, 5);
+  await begin();
   player.selectedSlotIndex = 2;
   await mc.tick(4);
   assert.equal(player.selectedSlotIndex, 0);
@@ -199,7 +204,7 @@ test("picking a block keeps the camera in hand", async () => {
 });
 
 test("runs out of blocks in Survival, but not in Creative", async () => {
-  await tapBlock(0, 63, 5);
+  await begin();
   for (let i = 0; i < 3; i++) {
     await tapAir();
     stick = { x: 1, y: 0 };
@@ -224,13 +229,13 @@ test("stays inside a selected area", async () => {
 
 test("needs the little fella in Survival", async () => {
   pet.location = { x: 90, y: 64, z: 0 };
-  await tapBlock(0, 63, 5);
+  startCamera(player, {});
   assert.ok(!isInCamera(player));
   assert.match(said, /little fella/);
 });
 
 test("the leave button is there while the camera is on", async () => {
-  await tapBlock(0, 63, 5);
+  await begin();
   assert.equal(inventory.items[8].typeId, "slib:leave");
   assert.equal(inventory.items[8].lockMode, "slot");
   player.selectedSlotIndex = 8;
@@ -239,25 +244,31 @@ test("the leave button is there while the camera is on", async () => {
   assert.equal(inventory.total("slib:leave"), 0);
 });
 
-test("a full hotbar makes room for the leave button, and gets its item back", async () => {
-  const items = ["slib:camera", ...["stone", "dirt", "sand", "apple", "stone", "stone", "stone", "oak_sign"].map(m), m("dirt"), undefined];
+test("a full hotbar makes room for both buttons, and gets its items back", async () => {
+  const items = [...["stone", "dirt", "sand", "apple", "stone", "stone", "stone", "stone", "oak_sign"].map(m), m("dirt"), undefined, undefined];
+  const ids = () => inventory.items.map((item) => item?.typeId);
   inventory = new mc.Container(items.map((id) => id && [id, 7]));
-  await tapBlock(0, 63, 5);
-  assert.deepEqual([inventory.items[8].typeId, inventory.items[10].typeId], ["slib:leave", m("oak_sign")]);
+  player.selectedSlotIndex = 2;
+  await begin();
+  assert.deepEqual([ids()[8], ids()[3], ids()[10], ids()[11]], ["slib:leave", "slib:camera", m("oak_sign"), m("apple")], "blocks stay, other things move");
+  assert.equal(player.selectedSlotIndex, 3);
   player.selectedSlotIndex = 8;
   await mc.tick(1);
-  assert.deepEqual([inventory.items[8].typeId, inventory.items[8].amount, inventory.items[10]], [m("oak_sign"), 7, undefined]);
+  assert.deepEqual(ids(), items);
+  assert.equal(player.selectedSlotIndex, 2, "and the same item is in hand");
   inventory.items[10] = { typeId: m("dirt"), amount: 1, maxAmount: 64 };
-  player.selectedSlotIndex = 0;
-  await tapBlock(0, 63, 5);
+  const before = ids();
+  await begin();
   assert.ok(!isInCamera(player));
-  assert.match(said, /inventory is full/);
+  assert.match(said, /inventory is too full/);
+  assert.deepEqual(ids(), before, "room for only one changes nothing");
+  assert.equal(shown("slib:cursor").length, 0);
 });
 
 test("a controller steps through the blocks, past everything else, and to the leave button", async () => {
   player.inputInfo.lastInputModeUsed = "Gamepad";
   inventory.items[5] = { typeId: m("observer"), amount: 9, maxAmount: 64 };
-  await tapBlock(0, 63, 5);
+  await begin();
   const press = async (way) => {
     player.selectedSlotIndex = (player.selectedSlotIndex + way + 9) % 9;
     await mc.tick(4);
@@ -277,12 +288,14 @@ test("a controller steps through the blocks, past everything else, and to the le
 });
 
 test("being hurt, or joining again, gives the view back", async () => {
-  await tapBlock(0, 63, 5);
+  await begin();
   for (const f of mc.events.entityHurt) f({ hurtEntity: player });
   assert.ok(!isInCamera(player) && locked.size === 0);
   player.setDynamicProperty("slib:inCamera", true);
   locked.add(4);
+  inventory.items[5] = { typeId: "slib:leave", amount: 1 };
   for (const f of mc.events.playerSpawn) f({ player, initialSpawn: true });
+  assert.equal(inventory.total("slib:leave"), 0);
   assert.ok(locked.size === 0 && !player.getDynamicProperty("slib:inCamera"));
 });
 
@@ -306,7 +319,7 @@ async function withOldNames(work) {
 for (const [name, state, ways] of [["observer", "minecraft:facing_direction", 6], ["furnace", "minecraft:cardinal_direction", 4]]) {
   test(`turns a placed ${name}, which has its direction under two names`, () => withOldNames(async () => {
     inventory.items[5] = { typeId: m(name), amount: 9, maxAmount: 64 };
-    await tapBlock(0, 63, 5);
+    await begin();
     player.selectedSlotIndex = 5;
     await mc.tick(4);
     await tapAir();
@@ -334,7 +347,7 @@ test("the check in the game goes through every block", () => withOldNames(async 
 
 test("a bed or a cushion doesn't close the camera", async () => {
   inventory.items[4] = { typeId: m("red_cushion"), amount: 1, maxAmount: 64 };
-  await tapBlock(0, 63, 5);
+  await begin();
   player.selectedSlotIndex = 4;
   await mc.tick(4);
   assert.ok(isInCamera(player));
@@ -347,7 +360,7 @@ test("a cake that was eaten from doesn't come back whole", async () => {
   fake.resolve = (id, states) => (id.endsWith("cake") ? resolve(id, { bite_counter: 0, ...states }) : before(id, states));
   try {
     inventory.items[5] = { typeId: m("cake"), amount: 1, maxAmount: 1 };
-    await tapBlock(0, 63, 5);
+    await begin();
     player.selectedSlotIndex = 5;
     await mc.tick(4);
     await tapAir();
@@ -364,7 +377,7 @@ test("a cake that was eaten from doesn't come back whole", async () => {
 
 test("a repeater is a block too", async () => {
   inventory.items[5] = { typeId: m("repeater"), amount: 2, maxAmount: 64 };
-  await tapBlock(0, 63, 5);
+  await begin();
   player.selectedSlotIndex = 5;
   await mc.tick(4);
   await tapAir();
@@ -381,7 +394,7 @@ test("in Survival, taking a block away needs the right tool and wears it down", 
   mc.tags[m("stone")] = ["minecraft:is_pickaxe_item_destructible", "minecraft:iron_tier_destructible"];
   const random = Math.random;
   try {
-    await tapBlock(0, 63, 5);
+    await begin();
     await tapAir();
     inventory.items[4] = tool("iron_axe", 0);
     inventory.items[5] = tool("stone_pickaxe", 0);
@@ -411,4 +424,54 @@ test("in Survival, taking a block away needs the right tool and wears it down", 
     Math.random = random;
     delete mc.tags[m("stone")];
   }
+});
+
+test("the little fella builds beside the box, and its real self stays where it is", async () => {
+  await begin();
+  const [builder] = shown("slib:builder");
+  assert.equal(pet.getProperty("slib:away"), true);
+  stick = { x: 0, y: 1 };
+  await mc.tick(40);
+  stick = { x: 0, y: 0 };
+  await mc.tick(40);
+  const box = cursor(), { x, y, z } = builder.location;
+  assert.ok(Math.abs(x - (box[0] - 1)) < 0.1 && Math.abs(z - (box[2] + 0.5)) < 0.1 && Math.abs(y - box[1]) < 0.2, `beside it, at ${x}, ${y}, ${z}`);
+  assert.deepEqual(pet.location, { x: 0.5, y: 64.2, z: 5.5 });
+  mc.setBlock({ x: Math.floor(x), y: box[1], z: Math.floor(z) }, m("stone"), {});
+  await mc.tick(60);
+  assert.ok(builder.location.x > box[0] + 1, "goes to the other side when something is in the way");
+  await tapAir();
+  assert.equal(builder.getProperty("slib:cheer"), true);
+  await mc.tick(20);
+  assert.equal(builder.getProperty("slib:cheer"), false);
+  player.selectedSlotIndex = 8;
+  await mc.tick(1);
+  assert.equal(shown("slib:builder").length, 0);
+  assert.equal(pet.getProperty("slib:away"), false);
+  assert.equal(inventory.total("slib:camera"), 0, "nothing stays behind");
+});
+
+test("the edge only shows when it is near, and only around the box", async () => {
+  const dots = [];
+  player.spawnParticle = (id, at, variables) => id === "slib:edge" && dots.push({ ...at, strength: variables["variable.strength"] });
+  await begin();
+  await mc.tick(20);
+  assert.equal(dots.length, 0, "in the middle");
+  stick = { x: 0, y: 1 };
+  await mc.tick(200);
+  assert.match(said, /This is the edge/);
+  dots.length = 0;
+  await mc.tick(10);
+  assert.ok(dots.length > 10 && dots.length < 50, String(dots.length));
+  assert.ok(dots.every(({ z, strength }) => z === 5 + 24 + 1 && strength > 0 && strength <= 1));
+  stick = { x: 0, y: 0 };
+  await mc.tick(20);
+  assert.doesNotMatch(said, /edge/);
+});
+
+test("a camera from an older version goes away and tells what to do now", async () => {
+  await tapBlock(0, 63, 5);
+  assert.ok(!isInCamera(player));
+  assert.equal(inventory.total("slib:camera"), 0);
+  assert.match(said, /Sneak and tap your little fella/);
 });

@@ -19,7 +19,7 @@ const follow = (name, goal, speed = 5) => `v.${name} = v.${name} + (${goal} - v.
 
 /** Worked out once a frame, so that nothing starts or stops suddenly. */
 const THINKING = [
-  follow("size", "1", 3), // grows when it appears
+  follow("size", "(q.property('slib:away') ? 0 : 1)", 5), // grows when it appears, and shrinks when it goes to build
   // Notices when it sits down or gets up, and picks a trick.
   "v.sits = q.is_sitting ? 1 : 0;",
   "v.changed = v.sits != v.sat;",
@@ -49,7 +49,7 @@ const MOVES = {
   },
   helper_cushion: {
     position: [0, `2.1 + ${sin(150)} * 0.4`, 0],
-    scale: [0, 1, 2].map((k) => `${CUSHION_SCALE} * v.pop * (1 ${k === 1 ? "- 0.45" : "+ 0.15"} * v.squash)`),
+    scale: [0, 1, 2].map((k) => `${CUSHION_SCALE} * v.size * v.pop * (1 ${k === 1 ? "- 0.45" : "+ 0.15"} * v.squash)`),
   },
   helper: {
     position: [0, `1 + ${sin(150)} * math.lerp(1.3, 0.4, v.sit) + v.cheer * (1 - math.cos(q.life_time * 280)) * 3`, 0],
@@ -75,6 +75,16 @@ export function helperResourceFiles() {
     identifier: `geometry.slib.helper_${kind}`, texture_width: 64, texture_height: height, visible_bounds_width: 3, visible_bounds_height: 4, visible_bounds_offset: [0, 1, 0],
   });
   const model = worker("helper", "helper_trick", [0, 0, 0]);
+  const look = {
+    materials: { body: "entity", glow: "slib_glow" },
+    textures: { default: "textures/slib/worker", ...Object.fromEntries(CUSHION_COLORS.map((color) => [color, `textures/entity/cushion/${color}_cushion`])) },
+    geometry: Object.fromEntries([...KINDS, "cushion"].map((kind) => [kind, `geometry.slib.helper_${kind}`])),
+    animations: { moves: "animation.slib.helper", states: "controller.animation.slib.helper" },
+    sound_effects: { place: "entity.cushion.place", sit: "entity.cushion.sit", get_up: "entity.cushion.get_up", happy: "mob.slib_helper.happy" },
+    particle_effects: { cushion: "slib:cushion", poof: "slib:poof" },
+    scripts: { initialize: [...["size", "go", "sit", "cheer", "turn", "party", "sits", "sat", "trick", "color", "pop", "squash", "joy", "part", "turned"].map((name) => `v.${name} = 0;`), "v.since = 9;"], pre_animation: THINKING, animate: ["moves", "states"] },
+    render_controllers: ["cushion", ...KINDS].map((kind) => `controller.render.slib.helper_${kind}`),
+  };
   return {
     "models/entity/slib_helper.geo.json": json({ format_version: "1.12.0", "minecraft:geometry": [
       ...KINDS.map((kind) => ({
@@ -100,25 +110,20 @@ export function helperResourceFiles() {
     } } }),
     "render_controllers/slib_helper.json": json({ format_version: "1.8.0", render_controllers: {
       ...Object.fromEntries(KINDS.map((kind) => [`controller.render.slib.helper_${kind}`, {
-        geometry: `Geometry.${kind}`, materials: [{ "*": `Material.${kind}` }], textures: ["Texture.default"], ignore_lighting: true,
+        geometry: `Geometry.${kind}`, materials: [{ "*": `Material.${kind}` }], textures: ["Texture.default"], part_visibility: [{ "*": "v.size > 0.05" }], ignore_lighting: true,
       }])),
       "controller.render.slib.helper_cushion": {
         arrays: { textures: { "Array.cushions": CUSHION_COLORS.map((color) => `Texture.${color}`) } },
-        geometry: "Geometry.cushion", materials: [{ "*": "Material.body" }], textures: ["Array.cushions[v.color]"],
+        geometry: "Geometry.cushion", materials: [{ "*": "Material.body" }], textures: ["Array.cushions[v.color]"], part_visibility: [{ "*": "v.size > 0.05" }],
       },
     } }),
     "entity/slib_helper.entity.json": json({ format_version: "1.10.0", "minecraft:client_entity": { description: {
       identifier: "slib:helper",
-      materials: { body: "entity", glow: "slib_glow" },
-      textures: { default: "textures/slib/worker", ...Object.fromEntries(CUSHION_COLORS.map((color) => [color, `textures/entity/cushion/${color}_cushion`])) },
-      geometry: Object.fromEntries([...KINDS, "cushion"].map((kind) => [kind, `geometry.slib.helper_${kind}`])),
-      animations: { moves: "animation.slib.helper", states: "controller.animation.slib.helper" },
-      sound_effects: { place: "entity.cushion.place", sit: "entity.cushion.sit", get_up: "entity.cushion.get_up", happy: "mob.slib_helper.happy" },
-      particle_effects: { cushion: "slib:cushion", poof: "slib:poof" },
-      scripts: { initialize: [...["size", "go", "sit", "cheer", "turn", "party", "sits", "sat", "trick", "color", "pop", "squash", "joy", "part", "turned"].map((name) => `v.${name} = 0;`), "v.since = 9;"], pre_animation: THINKING, animate: ["moves", "states"] },
-      render_controllers: ["cushion", ...KINDS].map((kind) => `controller.render.slib.helper_${kind}`),
+      ...look,
       spawn_egg: { texture: "slib_helper_egg", texture_index: 0 },
     } } }),
+    // The same one, while it builds with the Free Camera.
+    "entity/slib_builder.entity.json": json({ format_version: "1.10.0", "minecraft:client_entity": { description: { identifier: "slib:builder", ...look } } }),
     "sounds.json": json({ entity_sounds: { entities: { "slib:helper": { volume: 1, pitch: [0.92, 1.12], events: { ambient: "mob.slib_helper.idle" } } } } }),
   };
 }
