@@ -143,7 +143,8 @@ test("the attack button turns the block, and that is remembered", async () => {
   assert.equal(inventory.total(m("observer")), 8);
   await tapAir();
   assert.equal(at(0, 64, 5), m("air"));
-  player.selectedSlotIndex = 4; // the apple
+  inventory.items[4] = undefined;
+  player.selectedSlotIndex = 4;
   await mc.tick(2);
   player.selectedSlotIndex = 0;
   await tapBlock(0, 63, 5);
@@ -190,8 +191,11 @@ test("picking a block keeps the camera in hand", async () => {
     assert.ok(isInCamera(player));
   }
   player.selectedSlotIndex = 4;
+  await mc.tick(4);
+  assert.match(said, /Apple has to be placed/);
+  player.selectedSlotIndex = 5;
   await mc.tick(1);
-  assert.ok(!isInCamera(player), "an apple leaves");
+  assert.ok(!isInCamera(player), "an empty slot leaves");
 });
 
 test("runs out of blocks in Survival, but not in Creative", async () => {
@@ -240,23 +244,77 @@ test("being hurt, or joining again, gives the view back", async () => {
   assert.ok(locked.size === 0 && !player.getDynamicProperty("slib:inCamera"));
 });
 
-test("states that the game ignores are set again, and the player hears about it if that fails", async () => {
-  const fake = globalThis.__fake["@minecraft/server"].BlockPermutation, before = fake.resolve;
-  // Like a game that drops this state from resolve, and from the list of states.
-  fake.resolve = (id, states) => {
-    const p = before(id, states);
-    if (!id.endsWith("observer")) return p;
-    p.states["minecraft:facing_direction"] = "down";
-    return p;
+/** Like the real game: some blocks list their direction twice, and the old name wins. */
+async function withOldNames(work) {
+  const fake = globalThis.__fake["@minecraft/server"], before = fake.BlockPermutation.resolve;
+  const NUMBERS = ["down", "up", "north", "south", "west", "east"];
+  fake.BlockPermutation.resolve = (id, states = {}) => {
+    const name = /observer/.test(id) ? "minecraft:facing_direction" : /furnace/.test(id) ? "minecraft:cardinal_direction" : undefined;
+    if (!name) return before(id, states);
+    const way = NUMBERS[states.facing_direction] ?? states[name] ?? "south";
+    return resolve(id, { [name]: way, facing_direction: NUMBERS.indexOf(way) });
   };
   try {
-    inventory.items[5] = { typeId: m("observer"), amount: 9, maxAmount: 64 };
+    await work(fake);
+  } finally {
+    fake.BlockPermutation.resolve = before;
+  }
+}
+
+for (const [name, state, ways] of [["observer", "minecraft:facing_direction", 6], ["furnace", "minecraft:cardinal_direction", 4]]) {
+  test(`turns a placed ${name}, which has its direction under two names`, () => withOldNames(async () => {
+    inventory.items[5] = { typeId: m(name), amount: 9, maxAmount: 64 };
     await tapBlock(0, 63, 5);
     player.selectedSlotIndex = 5;
     await mc.tick(4);
     await tapAir();
-    assert.equal(mc.getBlock(0, 64, 5).permutation.getState("minecraft:facing_direction"), "south");
+    const seen = new Set();
+    for (let i = 0; i < ways; i++) {
+      await swing();
+      seen.add(mc.getBlock(0, 64, 5).permutation.getState(state));
+    }
+    assert.equal(seen.size, ways);
     assert.equal(mc.messages.length, 1, "only the welcome");
+    await tapAir();
+    assert.equal(at(0, 64, 5), m("air"), "it is still the player's own");
+  }));
+}
+
+test("the check in the game goes through every block", () => withOldNames(async (fake) => {
+  const check = async () => {
+    for (const f of mc.events.scripts) f({ id: "slib:check_blocks", sourceEntity: { ...player, typeId: "minecraft:player" } });
+    await mc.tick(3);
+    return mc.messages.at(-1);
+  };
+  fake.BlockTypes.getAll = () => ["observer", "furnace", "stone"].map((name) => ({ id: m(name) }));
+  assert.match(await check(), /2 blocks in 10 directions.*All of them turn/);
+}));
+
+test("a bed or a cushion doesn't close the camera", async () => {
+  inventory.items[4] = { typeId: m("red_cushion"), amount: 1, maxAmount: 64 };
+  await tapBlock(0, 63, 5);
+  player.selectedSlotIndex = 4;
+  await mc.tick(4);
+  assert.ok(isInCamera(player));
+  assert.match(said, /Red Cushion has to be placed by hand/);
+  assert.equal(player.selectedSlotIndex, 0);
+});
+
+test("a cake that was eaten from doesn't come back whole", async () => {
+  const fake = globalThis.__fake["@minecraft/server"].BlockPermutation, before = fake.resolve;
+  fake.resolve = (id, states) => (id.endsWith("cake") ? resolve(id, { bite_counter: 0, ...states }) : before(id, states));
+  try {
+    inventory.items[5] = { typeId: m("cake"), amount: 1, maxAmount: 1 };
+    await tapBlock(0, 63, 5);
+    player.selectedSlotIndex = 5;
+    await mc.tick(4);
+    await tapAir();
+    const block = mc.getBlock(0, 64, 5);
+    assert.equal(block.typeId, m("cake"));
+    block.setPermutation(block.permutation.withState("bite_counter", 2));
+    await tapAir();
+    assert.equal(at(0, 64, 5), m("cake"));
+    assert.equal(inventory.total(m("cake")), 0);
   } finally {
     fake.resolve = before;
   }

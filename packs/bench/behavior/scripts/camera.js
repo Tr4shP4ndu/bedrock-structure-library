@@ -1,13 +1,13 @@
 // The Free Camera: the player stays where they are, while the view circles a block that flies around and builds.
 // It uses the free camera and not the orbit camera, because that one jumps inside the blocks it can't see through.
-import { BlockPermutation, ButtonState, EasingType, EntitySwingSource, InputButton, InputPermissionCategory, system, world } from "@minecraft/server";
-import { EMPTY, compare, itemCount, mustPlaceByHand, turnBlock } from "./blocks.js";
+import { BlockPermutation, BlockTypes, ButtonState, EasingType, EntitySwingSource, InputButton, InputPermissionCategory, system, world } from "@minecraft/server";
+import { CHANGES_ALONE, EMPTY, itemCount, mustPlaceByHand, placedAs, turnBlock, withoutOldNames } from "./blocks.js";
 import { prettyName } from "./build.js";
 import { hasPetNear } from "./helpers.js";
 import { buildsForFree, countInventory, giveItems, takeItems, usableItem } from "./items.js";
 import { getLoadedBlock } from "./plan.js";
 import { findTool, toolFor, toolName, wearTool } from "./tools.js";
-import { TURN_STATES, frontOf, nextTurn, placedFrom } from "./turning.js";
+import { TURN_STATES, frontOf, nextTurn, placedFrom, turnsOf } from "./turning.js";
 
 /** @import { Block, Dimension, Entity, Player, Vector3 } from "@minecraft/server" */
 /** @import { BlockData, States } from "./blocks.js" */
@@ -105,7 +105,7 @@ function statesOf(id) {
     const value = name in states ? undefined : permutation.getState(/** @type {any} */ (name));
     if (value !== undefined) states[name] = value;
   }
-  return states;
+  return withoutOldNames(states);
 }
 
 /** Makes sure that every state is really set, because the game can ignore some of them without an error. @param {BlockData} block */
@@ -137,7 +137,8 @@ function blockFor(player, item) {
   if (id.startsWith("slib:") || mustPlaceByHand(block) || ("upper_block_bit" in states && !id.endsWith("carpet"))) return undefined;
   if ("persistent_bit" in states) states.persistent_bit = true; // leaves placed by a player don't wither
   const saved = savedTurns(player)[id];
-  if (saved) return { id, states: { ...states, ...saved } };
+  // Only what this block really has, in case it was saved by an older version.
+  if (saved) return { id, states: { ...states, ...Object.fromEntries(Object.entries(saved).filter(([name]) => name in states)) } };
   const { y: yaw } = player.getRotation();
   return placedFrom(block, yaw) ?? turnBlock(block, ((Math.round(yaw / 90) % 4) + 4) % 4) ?? block;
 }
@@ -266,26 +267,39 @@ function fly(player, session) {
   return goesDown;
 }
 
+/** Whether this is still the block that was placed. Turning it is fine, but a cake that someone ate from isn't the same. @param {BlockData} placed @param {Block} block */
+function isSame({ id, states }, { typeId, permutation }) {
+  return placedAs(typeId) === placedAs(id) && Object.entries(states).every(([name, value]) =>
+    TURN_STATES.includes(name) || CHANGES_ALONE.test(name) || permutation.getState(/** @type {any} */ (name)) === value);
+}
+
 /** What a tap would do here. @param {Session} session @param {Vector3} cell */
 function lookAt(session, cell) {
   const block = getLoadedBlock(session.dimension, cell);
   if (!block) return LOOKS.taken;
   if (EMPTY.has(block.typeId)) return LOOKS.free;
   const placed = session.placed.get(keyOf(cell));
-  return placed && compare(placed.block, { id: block.typeId, states: block.permutation.getAllStates() }) === "ok" ? LOOKS.ours : LOOKS.taken;
+  return placed && isSame(placed.block, block) ? LOOKS.ours : LOOKS.taken;
 }
 
-/** The player picked another hotbar slot: a block is for building, and anything else leaves. Returns whether the camera goes on. @param {Player} player @param {Session} session */
+/** What is in the hotbar. @param {Player} player @returns {(string | undefined)[]} */
+const hotbar = (player) => Array.from({ length: 9 }, (_, i) => player.getComponent("minecraft:inventory")?.container?.getItem(i)?.typeId);
+
+/** Picking an empty slot leaves the camera, and so does another tool. @param {string | undefined} id */
+const leaves = (id) => !id || (id !== CAMERA && (id.startsWith("slib:") || /_(sword|pickaxe|axe|shovel|hoe)$/.test(id)));
+
+/** The player picked another hotbar slot: a block is for building, and an empty slot or a tool leaves. Returns whether the camera goes on. @param {Player} player @param {Session} session */
 function pickSlot(player, session) {
   const slot = player.selectedSlotIndex;
   if (slot === session.slot) return true;
-  const id = player.getComponent("minecraft:inventory")?.container?.getItem(slot)?.typeId;
-  if (!id || !isBlockItem(id)) {
+  const id = hotbar(player)[slot];
+  if (!id || leaves(id) || (!isBlockItem(id) && !hotbar(player).some(leaves))) {
     leave(player);
     return false;
   }
   player.selectedSlotIndex = session.slot;
-  if (!usableItem(player, slot)) note(session, "§eBlocks with a name are never used");
+  if (!isBlockItem(id)) note(session, `§e${prettyName(id)} has to be placed by hand  §7An empty slot leaves`);
+  else if (!usableItem(player, slot)) note(session, "§eBlocks with a name are never used");
   else if (id === session.item) turn(player, session);
   else if (!blockFor(player, id)) note(session, `§e${prettyName(id)} has to be placed by hand`);
   else {
@@ -389,6 +403,34 @@ function tap(player) {
   dimension.spawnParticle("slib:spark", middle);
 }
 
+/** Tries every way to turn every block, without placing anything, and tells the player which ones the game refuses. @param {Player} player */
+function* checkEveryBlock(player) {
+  let blocks = 0, ways = 0;
+  /** @type {string[]} */
+  const wrong = [];
+  for (const { id } of BlockTypes.getAll()) {
+    yield;
+    if (!id.startsWith("minecraft:")) continue;
+    try {
+      const turns = turnsOf({ id, states: statesOf(id) });
+      if (turns.length < 2) continue;
+      blocks++;
+      for (const states of turns) {
+        ways++;
+        const permutation = permutationFor({ id, states });
+        const name = TURN_STATES.find((n) => n in states && permutation.getState(/** @type {any} */ (n)) !== states[n]);
+        if (!name) continue;
+        wrong.push(`${prettyName(id)} (${name} ${states[name]})`);
+        break;
+      }
+    } catch (e) {
+      wrong.push(`${prettyName(id)} (${e})`);
+    }
+  }
+  if (!player.isValid) return;
+  player.sendMessage(`§bChecked ${blocks} blocks in ${ways} directions.§r ${wrong.length ? `§c${wrong.length} went wrong:§r ${wrong.slice(0, 15).join(", ")}` : "§aAll of them turn."}`);
+}
+
 /** Runs something for a player, and gives the view back if it goes wrong. @param {Player} player @param {() => void} work */
 function safely(player, work) {
   try {
@@ -400,6 +442,10 @@ function safely(player, work) {
 }
 
 export function startCameras() {
+  // For testing: /scriptevent slib:check_blocks
+  system.afterEvents.scriptEventReceive.subscribe(({ id, sourceEntity }) => {
+    if (id === "slib:check_blocks" && sourceEntity?.typeId === "minecraft:player") system.runJob(checkEveryBlock(/** @type {Player} */ (sourceEntity)));
+  }, { namespaces: ["slib"] });
   /** When each player last tapped a block, because that can also arrive as a use of the item. @type {Map<string, number>} */
   const blockTaps = new Map();
   system.runInterval(() => {

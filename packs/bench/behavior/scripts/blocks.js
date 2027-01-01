@@ -47,7 +47,7 @@ const ITEMS = {
 
 // Left to the player: placing these would lose their color or contents, or give something away for free.
 const BY_HAND =
-  /water$|lava$|fire$|portal|gateway|moving_block|piston_arm|bubble_column|[:_]bed$|banner|shulker_box|farmland|grass_path|dirt_path|flower_pot|decorated_pot|candle_cake|turtle_egg|frog_spawn|:kelp$|cave_vines|weeping_vines|hanging_moss|pointed_dripstone|powder_snow|mob_spawner|trial_spawner|vault|structure_block|jigsaw|command_block|barrier|light_block|:bedrock$|infested|:frame$|glow_frame|sculk_vein|glow_lichen|resin_clump|coral_wall_fan|pitcher_crop|chorus_plant|bamboo$/;
+  /water$|lava$|:fire$|soul_fire$|portal|gateway|moving_block|piston_arm|bubble_column|[:_]bed$|banner|shulker_box|farmland|grass_path|dirt_path|flower_pot|decorated_pot|candle_cake|turtle_egg|frog_spawn|:kelp$|cave_vines|weeping_vines|hanging_moss|pointed_dripstone|powder_snow|mob_spawner|trial_spawner|vault|structure_block|jigsaw|command_block|barrier|light_block|:bedrock$|infested|:frame$|glow_frame|sculk_vein|glow_lichen|resin_clump|coral_wall_fan|pitcher_crop|chorus_plant|bamboo$/;
 
 const CROPS = /:(wheat|beetroot|carrots|potatoes|melon_stem|pumpkin_stem|torchflower_crop|sweet_berry_bush|cocoa)$/;
 
@@ -55,7 +55,7 @@ const CROPS = /:(wheat|beetroot|carrots|potatoes|melon_stem|pumpkin_stem|torchfl
 const RESET = ["composter_fill_level", "respawn_anchor_charge", "honey_level", "books_stored", "bite_counter"];
 
 // States the game or the player changes after placing. They never count as mistakes.
-const CHANGES_ALONE =
+export const CHANGES_ALONE =
   /^(open_bit|powered_bit|redstone_signal|button_pressed_bit|output_lit_bit|output_subtract_bit|repeater_delay|toggle_bit|triggered_bit|occupied_bit|in_wall_bit|attached_bit|disarmed_bit|suspended_bit|age|age_bit|update_bit|persistent_bit|extinguished|lit|crafting|rail_data_bit|moisturized_amount|kelp_age|covered_bit|fill_level|wall_post_bit|minecraft:corner|no_drop_bit|brewing_stand_slot_\w_bit|rehydration_level)$|connection/;
 
 // Fragile blocks go last, once what they hang on or stand on exists.
@@ -63,13 +63,28 @@ const ATTACHED =
   /torch|lantern|button|lever|rail|carpet|ladder|vine|sign$|_door$|repeater|comparator|redstone_wire|trip_?wire|pressure_plate|sapling|flower|tulip|dandelion|poppy|orchid|allium|bluet|daisy|lily|rose|peony|lilac|fern|grass$|bush|mushroom$|roots|sprouts|fungus|petals|litter|wheat|carrots|potatoes|beetroot|stem$|cocoa|wart$|candle|bell$|chain$|coral|pickle|dripleaf|azalea|snow_layer|cactus|reeds|propagule|_head$|_skull$|amethyst_(bud|cluster)|dripstone|scaffolding/;
 const NOT_ATTACHED = /block$|(crimson|warped|mushroom)_stem$|redstone_lamp|grass_block/;
 
+/**
+ * The game lists some states twice: under their name of today and under an old one, like `facing_direction` for a furnace.
+ * When both are given and they differ, the old one wins, so only the new one is kept.
+ * @param {States} states @returns {States}
+ */
+export function withoutOldNames(states) {
+  const next = { ...states };
+  if (["minecraft:cardinal_direction", "minecraft:facing_direction", "minecraft:block_face"].some((name) => name in next)) {
+    delete next.facing_direction;
+    delete next.direction;
+  }
+  if ("minecraft:vertical_half" in next) delete next.top_slot_bit;
+  return next;
+}
+
 /** @param {string} id */
 export const placedAs = (id) => PLACED_AS[id] ?? id;
 
 /** What a player would place to get this block. @param {string} rawId @param {States} rawStates @returns {BlockData} */
 export function normalize(rawId, rawStates) {
   const id = placedAs(rawId);
-  const states = { ...rawStates };
+  const states = withoutOldNames(rawStates);
   for (const key of RESET) if (key in states) states[key] = 0;
   if (CROPS.test(id)) {
     if ("growth" in states) states.growth = 0;
