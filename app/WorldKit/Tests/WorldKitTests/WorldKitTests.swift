@@ -205,3 +205,36 @@ private func build(_ size: Vec, _ blocks: [(String, [NBT.Field])], entities: [In
     #expect(text.replacingOccurrences(of: "\\/", with: "/") == #"[[0,0,1,[[0,"minecraft:dirt",3],[1,"minecraft:stone",41,"Filter"]],1]]"#)
     #expect(shop.withoutContents().stock().isEmpty)
 }
+
+/// Set TEST_WORLD_FOLDER to an unpacked world to try its terrain.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["TEST_WORLD_FOLDER"] != nil))
+func terrainMatchesTheMap() throws {
+    let world = try World(folder: URL(filePath: ProcessInfo.processInfo.environment["TEST_WORLD_FOLDER"]!))
+    let (x, z, dimension) = world.start, terrain = Terrain(world: world, dimension: dimension) { _ in [0.5, 0.5, 0.5] }
+    var tiles = 0, quads = 0, slowest = 0.0
+    let begin = Date.now
+    for tz in z >> 5 - 6 ... z >> 5 + 6 {
+        for tx in x >> 5 - 6 ... x >> 5 + 6 {
+            let start = Date.now
+            guard let tile = terrain.tile(TerrainKey(x: tx, z: tz)) else { continue }
+            slowest = max(slowest, Date.now.timeIntervalSince(start))
+            tiles += 1
+            quads += (tile.solid.indices.count + tile.clear.indices.count) / 6
+            for part in [tile.solid, tile.clear] {
+                #expect(part.indices.allSatisfy { Int($0) < part.vertices.count })
+                #expect(part.vertices.allSatisfy { (0...32).contains($0.x) && (0...32).contains($0.z) })
+            }
+            // Never above the map's highest block. Lower only where the map shows small plants.
+            for c in 0..<4 {
+                let chunk = ChunkPosition(x: tx * 2 + c % 2, z: tz * 2 + c / 2)
+                guard let map = try world.surface(chunk, dimension, ceiling: dimension == .nether ? 100 : .max) else { continue }
+                for i in 0..<256 where map.names[i] != nil {
+                    let height = Int(tile.heights[(c / 2 * 16 + i / 16) * 32 + c % 2 * 16 + i % 16])
+                    #expect(height <= map.heights[i] && height >= map.heights[i] - 2)
+                }
+            }
+        }
+    }
+    print("TERRAIN", tiles, "tiles", quads / max(tiles, 1), "faces each", Date.now.timeIntervalSince(begin), "s with checks, slowest", slowest)
+    #expect(tiles > 0)
+}

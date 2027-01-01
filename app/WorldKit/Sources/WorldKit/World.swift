@@ -121,10 +121,15 @@ public final class World: Sendable {
 
     /// The chunk's blocks by height: section 0 starts at y 0, section -4 at y -64. Empty if it was never generated.
     public func subChunks(_ chunk: ChunkPosition, _ dimension: WorldDimension) throws -> [Int: SubChunk] {
+        try rawSections(chunk, dimension).mapValues { try SubChunk($0) }
+    }
+
+    /// The same, not unpacked yet.
+    func rawSections(_ chunk: ChunkPosition, _ dimension: WorldDimension) throws -> [Int: Data] {
         let prefix = key(chunk, dimension, 47)
-        var result: [Int: SubChunk] = [:]
+        var result: [Int: Data] = [:]
         for (key, value) in try db.entries(prefix: prefix) where key.count == prefix.count + 1 {
-            result[Int(Int8(bitPattern: key[key.endIndex - 1]))] = try SubChunk(value)
+            result[Int(Int8(bitPattern: key[key.endIndex - 1]))] = value
         }
         return result
     }

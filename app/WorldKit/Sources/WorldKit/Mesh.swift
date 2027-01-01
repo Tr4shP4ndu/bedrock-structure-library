@@ -68,7 +68,7 @@ public struct Mesh: Sendable {
     }
 }
 
-private struct Face: Sendable {
+struct Face: Sendable {
     let x: Int, y: Int, z: Int
     /// Fixed light per direction, as in the game.
     let shade: Float
