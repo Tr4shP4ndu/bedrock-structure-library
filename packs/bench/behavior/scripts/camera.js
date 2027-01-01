@@ -58,7 +58,7 @@ const PET_RANGE = 24;
 const FAST = 0.45; // blocks per tick, a little slower than flying in Creative
 const SHORT_PRESS = 3; // ticks; even the quickest press moves about one block
 const TAP_PAUSE = 6; // ticks; one tap can arrive as several events
-const LOOKS = { free: 0, taken: 1, ours: 2 };
+const LOOKS = { free: 0, taken: 1, ours: 2 }; // ours: one that the player may change
 const AXES = /** @type {const} */ (["x", "y", "z"]);
 /** Sneak stays on, because that is how the game tells that a finger is still on the button. */
 const LOCKED = [InputPermissionCategory.LateralMovement, InputPermissionCategory.Jump, InputPermissionCategory.Mount];
@@ -310,19 +310,23 @@ function aimCamera(player, { at }) {
 
 /** Turns the block that is placed next, or the one that is here if it was placed by this player. @param {Player} player @param {Session} session */
 function turn(player, session) {
-  const cell = cellOf(session.at), placed = lookAt(session, cell) === LOOKS.ours ? session.placed.get(keyOf(cell)) : undefined;
-  const block = placed?.block ?? session.block;
+  const cell = cellOf(session.at), here = changeable(player, session, cell);
+  const block = here?.block ?? session.block;
   if (!block) return note(session, "§bPick a block in your hotbar first");
+  if (here && !here.placed && mustPlaceByHand(block)) return note(session, `§e${prettyName(block.id)} has to be turned by hand`);
   const next = nextTurn(block);
   if (!next) return note(session, `§e${prettyName(block.id)} looks the same from every side`);
-  if (placed) {
+  if (here) {
     const target = getLoadedBlock(session.dimension, cell);
     target?.setPermutation(permutationFor(next.block));
     if (target) checkTurn(player, target, next.block);
-    placed.block = next.block;
+    if (here.placed) here.placed.block = next.block;
   }
-  if (session.block?.id === block.id) session.block = next.block;
-  saveTurn(player, next.block);
+  // A block that was there already can be open or switched on, so it isn't an example for new ones.
+  if (!here || here.placed) {
+    if (session.block?.id === block.id) session.block = next.block;
+    saveTurn(player, next.block);
+  }
   player.playSound("random.click");
   note(session, `§b${prettyName(block.id)}  §7Turned, ${next.number} of ${next.of}`);
 }
@@ -368,13 +372,25 @@ function isSame({ id, states }, { typeId, permutation }) {
     TURN_STATES.includes(name) || CHANGES_ALONE.test(name) || permutation.getState(/** @type {any} */ (name)) === value);
 }
 
-/** What a tap would do here. @param {Session} session @param {Vector3} cell */
-function lookAt(session, cell) {
+/**
+ * The block here, if the player may turn it or take it away: one that was placed with the camera, or any block in Creative.
+ * A bench stays, because it holds items and a hologram. @param {Player} player @param {Session} session @param {Vector3} cell
+ * @returns {{ block: BlockData, placed?: Placed } | undefined}
+ */
+function changeable(player, session, cell) {
+  const target = getLoadedBlock(session.dimension, cell), placed = session.placed.get(keyOf(cell));
+  if (!target || EMPTY.has(target.typeId)) return undefined;
+  if (placed && isSame(placed.block, target)) return { block: placed.block, placed };
+  if (!buildsForFree(player) || target.typeId.startsWith("slib:")) return undefined;
+  return { block: { id: target.typeId, states: withoutOldNames(target.permutation.getAllStates()) } };
+}
+
+/** What a tap would do here. @param {Player} player @param {Session} session @param {Vector3} cell */
+function lookAt(player, session, cell) {
   const block = getLoadedBlock(session.dimension, cell);
   if (!block) return LOOKS.taken;
   if (EMPTY.has(block.typeId)) return LOOKS.free;
-  const placed = session.placed.get(keyOf(cell));
-  return placed && isSame(placed.block, block) ? LOOKS.ours : LOOKS.taken;
+  return changeable(player, session, cell) ? LOOKS.ours : LOOKS.taken;
 }
 
 /** What is in the hotbar. @param {Player} player @returns {(string | undefined)[]} */
@@ -498,12 +514,12 @@ function update(player, session) {
   if (system.currentTick % 20 === 0 && !isFree && !hasPetNear(player, PET_RANGE)) return leave(player, "§eYour little fella went too far away");
 
   const goesDown = fly(player, session);
-  const cell = cellOf(session.at), look = lookAt(session, cell);
+  const cell = cellOf(session.at), look = lookAt(player, session, cell);
   aimCamera(player, session);
   const spot = { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 };
   if (keyOf(session.cursor.location) !== keyOf(spot)) session.cursor.teleport(spot);
   if (session.cursor.getProperty("slib:look") !== look) session.cursor.setProperty("slib:look", look);
-  const shown = look === LOOKS.ours ? session.placed.get(keyOf(cell))?.block : session.block;
+  const shown = changeable(player, session, cell)?.block ?? session.block;
   const facing = Math.max(0, FRONTS.indexOf(shown ? frontOf(shown) : ""));
   if (session.cursor.getProperty("slib:facing") !== facing) session.cursor.setProperty("slib:facing", facing);
   moveBuilder(player, session);
@@ -548,13 +564,13 @@ function tap(player) {
   if (repeats) return;
   if (isOnLeave(player, session)) return leave(player);
   const { dimension, item, placed } = session;
-  const cell = cellOf(session.at), key = keyOf(cell), look = lookAt(session, cell);
+  const cell = cellOf(session.at), key = keyOf(cell), look = lookAt(player, session, cell);
   const target = getLoadedBlock(dimension, cell);
   const middle = { x: cell.x + 0.5, y: cell.y + 0.5, z: cell.z + 0.5 };
   if (!target) return note(session, "§eThat is too far away");
 
   if (look === LOOKS.ours) {
-    const before = /** @type {Placed} */ (placed.get(key));
+    const before = changeable(player, session, cell)?.placed;
     const inside = target.getComponent("minecraft:inventory")?.container;
     if (inside && inside.emptySlotsCount < inside.size) return note(session, "§eThere is something inside, so take it away by hand");
     const need = buildsForFree(player) ? undefined : toolFor(target.permutation), tool = need && findTool(player, need);
@@ -565,7 +581,7 @@ function tap(player) {
     target.setType("minecraft:air");
     if (tool) wearTool(player, tool);
     placed.delete(key);
-    if (!before.isFree) giveItems(player, before.item, before.count);
+    if (before && !before.isFree) giveItems(player, before.item, before.count);
     dimension.playSound("random.pop", middle, { pitch: 0.7 });
     return;
   }

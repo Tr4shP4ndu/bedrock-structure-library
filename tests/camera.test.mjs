@@ -475,3 +475,27 @@ test("a camera from an older version goes away and tells what to do now", async 
   assert.equal(inventory.total("slib:camera"), 0);
   assert.match(said, /Sneak and tap your little fella/);
 });
+
+test("in Creative any block can be turned and taken away, but not a bench or a full chest", async () => {
+  const stairs = () => mc.setBlock({ x: 0, y: 64, z: 5 }, m("oak_stairs"), { weirdo_direction: 3, upside_down_bit: false });
+  stairs();
+  await begin();
+  await swing();
+  await tapAir();
+  assert.deepEqual(mc.getBlock(0, 64, 5).permutation.getAllStates(), { weirdo_direction: 3, upside_down_bit: false }, "Survival leaves it alone");
+  player.mode = "Creative";
+  await mc.tick(40);
+  assert.match(said, /take this block away/);
+  await swing();
+  assert.notDeepEqual(mc.getBlock(0, 64, 5).permutation.getAllStates(), { weirdo_direction: 3, upside_down_bit: false });
+  const before = inventory.total(m("oak_stairs"));
+  await tapAir();
+  assert.equal(at(0, 64, 5), m("air"));
+  assert.equal(inventory.total(m("oak_stairs")), before, "nothing for free");
+  for (const id of ["slib:bench", m("chest")]) {
+    mc.setBlock({ x: 0, y: 64, z: 5 }, id, {});
+    Object.defineProperty(mc.getBlock(0, 64, 5).getComponent("minecraft:inventory")?.container ?? {}, "emptySlotsCount", { value: 26 });
+    await tapAir();
+    assert.equal(at(0, 64, 5), id);
+  }
+});
