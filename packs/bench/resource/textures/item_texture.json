@@ -10,6 +10,9 @@
     },
     "slib_helper_egg": {
       "textures": "textures/slib/helper_egg"
+    },
+    "slib_camera": {
+      "textures": "textures/slib/camera"
     }
   }
 }

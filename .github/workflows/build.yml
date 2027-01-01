@@ -11,9 +11,6 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      # The 10 in front keeps these versions above the ones built by hand: 101, 102, ... 1010.
-      BUILD_NUMBER: 10${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

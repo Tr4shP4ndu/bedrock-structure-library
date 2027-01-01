@@ -256,6 +256,11 @@ save_icon("scanner", [
     "......KSSK......", "......KSSK......", "......KKKK......", "................",
 ], GLOW)
 
+# The little fella's camera: a violet one with a glowing lens, and a yellow button like its helmet.
+save_icon("camera", [
+    "................", "................", "...YYY...RRRR...", "...YYY..RFFFFR..", ".RRRRRRRRRRRRRR.", ".RFFFFFFFFFFFFR.", ".RFFFFRRRRFFIFR.", ".RFFFRffffRFFFR.",
+    ".RFFRffIIffRFFR.", ".RFFRfIWWIfRFFR.", ".RFFRfIWWWfRFFR.", ".RFFRffWWffRFFR.", ".RFFFRffffRFFFR.", ".RRRRRRRRRRRRRR.", "................", "................",
+], {"R": (226, 176, 255), "F": (112, 44, 214), "f": (38, 120, 250), "I": (120, 214, 255), "W": (240, 252, 255), "Y": (250, 200, 50)})
 # The little fella's egg: its face under the helmet, in the same glowing style.
 save_icon("helper_egg", [
     "................", "......HHHH......", "....HHYYYYHH....", "...HYYYYYYYYH...", "...HYYYWWYYYH...", "..OOOOOIIOOOOO..",
@@ -357,6 +362,9 @@ save_rgba("cross", rgba_grid(16, 16, lambda x, y: (255, 255, 255, 255) if 2 <= x
 turn = ["................", ".....KKKKKK.....", "....KYYYYYYK....", "...KYYYYYYYYK...", "..KYYYKKKKYYYK..", "..KYYK....KYYK..", "..KKKK....KYYK..", "..........KYYK..",
         ".......KKKKYYKKK", ".......KYYYYYYYK", "........KYYYYYK.", ".........KYYYK..", "..........KYK...", "...........K....", "................", "................"]
 save_rgba("turn", rgba_grid(16, 16, lambda x, y: {"Y": (255, 208, 40, 255), "K": (70, 46, 0, 255), ".": (0, 0, 0, 0)}[turn[y][x]]))
+
+# The block that the free camera is at: a faint box with a bright edge. Its color comes from the render controller.
+save_rgba("cursor", rgba_grid(16, 16, lambda x, y: (255, 255, 255, 240 if min(x, y, 15 - x, 15 - y) < 1 else 60)))
 
 # ---- The little workers: see PARTS in scripts/lib/crew.mjs for where things are ----
 worker = [[(0, 0, 0, 0)] * 64 for _ in range(32)]

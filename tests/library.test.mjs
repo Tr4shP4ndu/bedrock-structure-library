@@ -86,7 +86,13 @@ test("uses the title from the details file, or the file name", async (t) => {
   assert.deepEqual(r.structures.map((s) => s.title), ["Big Barn", "My Hut"]);
 });
 
-test("makes pack versions from whole numbers", () => {
-  assert.deepEqual(packVersion("12"), [1, 0, 12]);
-  assert.throws(() => packVersion("1.2"), /whole number/);
+test("every pack is newer than the ones made before it", () => {
+  const start = 1_767_225_600_000;
+  let last = [1, 0, 65_535];
+  for (const seconds of [0, 2, 86_398, 86_400, 31_422_140, 31_536_000 * 50]) {
+    const version = packVersion(new Date(start + seconds * 1000));
+    const i = version.findIndex((n, k) => n !== last[k]);
+    assert.ok(version[i] > last[i] && version.every((n) => n < 65_536), version.join("."));
+    last = version;
+  }
 });

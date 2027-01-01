@@ -1,6 +1,7 @@
 import { system, world } from "@minecraft/server";
 import { boardPartAt } from "./board.js";
 import { isBuilding, prettyName, startBuilding, stopBuilding } from "./build.js";
+import { isInCamera, startCameras } from "./camera.js";
 import { buildsForFree, countInventory, emptyStore, feedNeeded, feedSlot, giveTools, putToolsAway, readStore, usableItem } from "./items.js";
 import { SLOTS_PER_BOX, setPlain, short, showBook, showBox, showForm, usesPlain } from "./forms.js";
 import { helpersVisit, onBuilt, setHelpersVisit, startHelpers } from "./helpers.js";
@@ -700,12 +701,14 @@ world.afterEvents.entityLoad.subscribe(({ entity }) => {
 });
 
 world.afterEvents.itemUse.subscribe(({ source, itemStack }) => {
+  if (isInCamera(source)) return;
   if (itemStack.typeId === "slib:wand") tapWand(source);
   if (itemStack.typeId === SCANNER) tapScanner(source);
 });
 // Tapping a block with a tool uses the tool, instead of opening chests or doors.
 world.beforeEvents.playerInteractWithBlock.subscribe((event) => {
   const { player, block, itemStack } = event;
+  if (isInCamera(player)) return;
   if (itemStack?.typeId === SCANNER) {
     event.cancel = true;
     const { location } = block;
@@ -723,3 +726,4 @@ world.beforeEvents.playerInteractWithBlock.subscribe((event) => {
 startWands();
 startScanners();
 startHelpers();
+startCameras();

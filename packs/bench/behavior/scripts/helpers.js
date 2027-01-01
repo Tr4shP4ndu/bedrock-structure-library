@@ -1,5 +1,6 @@
 // The little fellas: workers that come to look at a finished build, and can be tamed. How they fly, follow and sit is in entities/helper.json.
 import { GameMode, system, world } from "@minecraft/server";
+import { giveOnce } from "./items.js";
 
 /** @import { Block, Dimension, Entity, Player, Vector3 } from "@minecraft/server" */
 
@@ -43,6 +44,8 @@ function puff(dimension, particle, at, sound) {
   }
 }
 
+/** When each player last asked for the camera, because holding a finger down repeats it. @type {Map<string, number>} */
+const asked = new Map();
 /** @type {Map<string, number>} helper ID to the tick at which it stops cheering */
 const cheering = new Map();
 
@@ -56,6 +59,17 @@ function cheer(helper) {
     cheering.delete(helper.id);
     if (helper.isValid) helper.setProperty("slib:cheer", false);
   }, CHEER_TICKS);
+}
+
+/** Whether the player's own little fella is close. @param {Player} player @param {number} range */
+export const hasPetNear = (player, range) =>
+  player.dimension.getEntities({ type: HELPER }).some((helper) => helper.getDynamicProperty("owner") === player.id && distance(helper.location, player.location) <= range);
+
+/** @param {Player} player */
+function giveCamera(player) {
+  const isGiven = giveOnce(player, "slib:camera");
+  player.onScreenDisplay.setActionBar(isGiven ? "§dYour little fella gave you its Free Camera" : "§eYou already have the Free Camera");
+  if (isGiven) player.playSound("random.pop");
 }
 
 /** @param {Entity} helper */
@@ -113,7 +127,8 @@ function onTouched(player, helper) {
   helper.setDynamicProperty("timeLeft", undefined);
   puff(helper.dimension, "slib:burst", helper.location, "random.levelup");
   cheer(helper);
-  player.sendMessage("§aYou have a little fella!§r It follows you. Tap it to let it wait, and tap again to go on. A Name Tag gives it a name.");
+  player.sendMessage("§aYou have a little fella!§r It follows you. Tap it to let it wait, and tap again to go on. A Name Tag gives it a name.\nIt also gave you its §dFree Camera§r: tap a block with it to build from a distance. Sneak and tap your little fella if you ever need another.");
+  giveCamera(player);
 }
 
 /** Nothing hurts them, so this is how to let one go. @param {Player} player @param {Entity} helper */
@@ -127,6 +142,15 @@ export function startHelpers() {
   world.afterEvents.playerInteractWithEntity.subscribe(({ player, target }) => {
     // A moment later, when the game has changed it into a pet.
     if (target.isValid && target.typeId === HELPER) system.runTimeout(() => onTouched(player, target), 2);
+  });
+  // Sneaking asks for the camera, instead of letting it sit or stand up.
+  world.beforeEvents.playerInteractWithEntity.subscribe((event) => {
+    const { player, target } = event;
+    if (event.cancel || !player.isSneaking || target.typeId !== HELPER || target.getDynamicProperty("owner") !== player.id) return;
+    event.cancel = true;
+    if (system.currentTick - (asked.get(player.id) ?? -100) < 10) return;
+    asked.set(player.id, system.currentTick);
+    system.run(() => player.isValid && giveCamera(player));
   });
   world.afterEvents.entityHitEntity.subscribe(({ damagingEntity, hitEntity }) => {
     if (hitEntity.isValid && hitEntity.typeId === HELPER && damagingEntity.typeId === "minecraft:player") onHit(/** @type {Player} */ (damagingEntity), hitEntity);

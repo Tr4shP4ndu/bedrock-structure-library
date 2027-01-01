@@ -17,7 +17,7 @@ async function readTree(dir) {
   return files;
 }
 
-const version = packVersion(process.env.BUILD_NUMBER);
+const version = packVersion();
 const structures = await loadLibraryOrExit();
 const source = { behavior: await readTree("packs/bench/behavior"), resource: await readTree("packs/bench/resource") };
 const addon = await assembleBench(structures, source, config.bench, version, await Textures.load(minecraftFile));

@@ -1,0 +1,186 @@
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+import * as mc from "./fake-minecraft.mjs";
+
+const { isInCamera, startCamera, startCameras } = await import("../packs/bench/behavior/scripts/camera.js");
+startCameras();
+const m = (name) => `minecraft:${name}`;
+const resolve = globalThis.__fake["@minecraft/server"].BlockPermutation.resolve;
+globalThis.__fake["@minecraft/server"].BlockPermutation.resolve = (id, states) => {
+  if (!/stone|dirt|stairs|bed$|sand/.test(id)) throw new Error("not a block");
+  return resolve(id, states ?? (id.endsWith("stairs") ? { weirdo_direction: 3, upside_down_bit: false } : {}));
+};
+
+let player, inventory, said, locked, view, stick, jumps, pet, n = 0;
+const tapAir = async () => {
+  for (const f of mc.events.itemUse) f({ source: player, itemStack: { typeId: "slib:camera" } });
+  await mc.tick(8);
+};
+const tapBlock = async (x, y, z, blockFace = "Up") => {
+  const event = { player, blockFace, block: mc.getBlock(x, y, z), itemStack: { typeId: "slib:camera" } };
+  for (const f of mc.events.playerInteractWithBlock) f(event);
+  assert.ok(event.cancel);
+  await mc.tick(8);
+};
+const shown = (type) => mc.dimension.getEntities({ type });
+const cursor = () => { const { x, y, z } = shown("slib:cursor")[0].location; return [x - 0.5, y, z - 0.5]; };
+const at = (x, y, z) => mc.getBlock(x, y, z).typeId;
+
+beforeEach(() => {
+  mc.blocks.clear(); mc.inventories.clear(); mc.messages.length = 0; mc.dropped.length = 0;
+  mc.entities.forEach((e) => (e.isValid = false));
+  inventory = new mc.Container([["slib:camera", 1], [m("stone"), 2], [m("oak_stairs"), 5], [m("red_bed"), 1], [m("apple"), 1], undefined, [m("dirt"), 3, "Mine"], undefined, undefined]);
+  locked = new Set(); view = undefined; stick = { x: 0, y: 0 }; jumps = false; said = "";
+  const links = {};
+  player = { id: `c${n++}`, isValid: true, isSneaking: false, dimension: mc.dimension, selectedSlotIndex: 0, location: { x: 0.5, y: 64, z: 0.5 }, yaw: 0, mode: "Survival",
+    getGameMode: () => player.mode, getHeadLocation: () => ({ x: 0.5, y: 65.6, z: 0.5 }), getViewDirection: () => ({ x: 0, y: 0, z: 1 }), getRotation: () => ({ x: 0, y: player.yaw }),
+    getComponent: () => ({ container: inventory }), playSound() {}, onScreenDisplay: { setActionBar: (t) => (said = t) }, sendMessage: (t) => mc.messages.push(t), teleport: (l) => { player.location = l; },
+    getDynamicProperty: (k) => links[k], setDynamicProperty: (k, v) => { links[k] = v; },
+    camera: { setCamera: (p) => { view = p; }, attachToEntity: ({ entity }) => { view = entity; }, clear: () => { view = undefined; } },
+    inputPermissions: { setPermissionCategory: (c, on) => (on ? locked.delete(c) : locked.add(c)) },
+    inputInfo: { getMovementVector: () => stick, getButtonState: (b) => (b === "Jump" && jumps ? "Pressed" : "Released") } };
+  mc.players.splice(0, Infinity, player);
+  pet = mc.dimension.spawnEntity("slib:helper", { x: 2, y: 65, z: 0 });
+  pet.setDynamicProperty("owner", player.id);
+  mc.setBlock({ x: 0, y: 63, z: 5 }, m("stone"), {});
+});
+
+test("starts beside the tapped block, and an empty slot gives everything back", async () => {
+  await tapBlock(0, 63, 5);
+  assert.ok(isInCamera(player));
+  assert.deepEqual(cursor(), [0, 64, 5]);
+  assert.equal(view.typeId, "slib:focus");
+  assert.equal(locked.size, 3);
+  player.selectedSlotIndex = 5;
+  await mc.tick(2);
+  assert.ok(!isInCamera(player) && view === undefined && locked.size === 0);
+  assert.equal(shown("slib:cursor").length + shown("slib:focus").length, 0);
+});
+
+test("flies smoothly for as long as a button is held, then settles on a whole block", async () => {
+  await tapBlock(0, 63, 5);
+  jumps = true;
+  await mc.tick(20);
+  jumps = false;
+  await mc.tick(20);
+  const [, high] = cursor();
+  assert.ok(high >= 69 && high <= 72, `up to ${high}`);
+  player.isSneaking = true;
+  await mc.tick(10);
+  player.isSneaking = false;
+  await mc.tick(20);
+  assert.ok(cursor()[1] < high - 1);
+  stick = { x: 0, y: 1 };
+  player.yaw = 45; // south-west
+  await mc.tick(20);
+  stick = { x: 0, y: 0 };
+  await mc.tick(20);
+  const [x, , z] = cursor();
+  assert.ok(x <= -5 && Math.abs(x + (z - 5)) <= 1, `diagonal to ${x}, ${z}`);
+  const { location: l } = shown("slib:focus")[0];
+  for (const k of ["x", "y", "z"]) assert.ok(Math.abs(l[k] - Math.floor(l[k]) - 0.5) < 0.01);
+  stick = { x: 0, y: 1 };
+  player.yaw = 0;
+  await mc.tick(300);
+  assert.equal(cursor()[2], 5 + 24, "stops at the edge");
+  assert.deepEqual(player.location, { x: 0.5, y: 64, z: 0.5 });
+});
+
+test("a quick press moves one block", async () => {
+  await tapBlock(0, 63, 5);
+  for (const [button, height] of [["Jump", 65], ["Jump", 66], ["Sneak", 65]]) {
+    for (const f of mc.events.buttons) f({ player, button, newButtonState: "Pressed" });
+    await mc.tick(25);
+    assert.equal(cursor()[1], height);
+  }
+});
+
+test("sneaking before the start doesn't count as going down", async () => {
+  player.isSneaking = true;
+  await tapBlock(0, 63, 5);
+  await mc.tick(20);
+  assert.equal(cursor()[1], 64);
+});
+
+test("places blocks from the inventory, and takes its own away again", async () => {
+  await tapBlock(0, 63, 5);
+  await tapAir();
+  assert.equal(at(0, 64, 5), m("stone"));
+  assert.equal(inventory.total(m("stone")), 1);
+  await tapBlock(9, 9, 9); // where the finger lands doesn't matter
+  assert.equal(at(0, 64, 5), m("air"));
+  assert.equal(inventory.total(m("stone")), 2);
+  await tapAir();
+  mc.setBlock({ x: 0, y: 64, z: 5 }, m("dirt"), {});
+  await tapAir();
+  assert.equal(at(0, 64, 5), m("dirt"), "what someone else placed stays");
+});
+
+test("picking a block keeps the camera in hand, and blocks turn with the view", async () => {
+  await tapBlock(0, 63, 5);
+  player.selectedSlotIndex = 2;
+  await mc.tick(4);
+  assert.equal(player.selectedSlotIndex, 0);
+  assert.match(said, /Oak Stairs x5/);
+  await tapAir();
+  const first = mc.getBlock(0, 64, 5).permutation.getState("weirdo_direction");
+  await tapAir();
+  player.yaw = 90;
+  await tapAir();
+  assert.notEqual(mc.getBlock(0, 64, 5).permutation.getState("weirdo_direction"), first);
+  for (const [slot, why] of [[3, /by hand/], [6, /name/]]) {
+    player.selectedSlotIndex = slot;
+    await mc.tick(4);
+    assert.match(said, why);
+    assert.ok(isInCamera(player));
+  }
+  player.selectedSlotIndex = 4;
+  await mc.tick(1);
+  assert.ok(!isInCamera(player), "an apple leaves");
+});
+
+test("runs out of blocks in Survival, but not in Creative", async () => {
+  await tapBlock(0, 63, 5);
+  for (let i = 0; i < 3; i++) {
+    await tapAir();
+    stick = { x: 1, y: 0 };
+    await mc.tick(8);
+    stick = { x: 0, y: 0 };
+    await mc.tick(20);
+  }
+  const count = () => [...mc.blocks.values()].filter((p) => p.type.id === m("stone")).length - 1;
+  assert.equal(count(), 2);
+  player.mode = "Creative";
+  await tapAir();
+  assert.equal(count(), 3);
+});
+
+test("stays inside a selected area", async () => {
+  startCamera(player, { region: { min: { x: 2, y: 64, z: 2 }, max: { x: 5, y: 66, z: 9 } } });
+  jumps = true;
+  stick = { x: 1, y: 1 };
+  await mc.tick(100);
+  assert.deepEqual(cursor(), [5, 66, 9]);
+});
+
+test("needs the little fella in Survival, and a slot to leave with", async () => {
+  pet.location = { x: 90, y: 64, z: 0 };
+  await tapBlock(0, 63, 5);
+  assert.ok(!isInCamera(player));
+  assert.match(said, /little fella/);
+  player.mode = "Creative";
+  for (let i = 1; i < 9; i++) inventory.items[i] = { typeId: m("stone"), amount: 1, maxAmount: 64 };
+  await tapBlock(0, 63, 5);
+  assert.ok(!isInCamera(player));
+  assert.match(said, /Keep one hotbar slot/);
+});
+
+test("being hurt, or joining again, gives the view back", async () => {
+  await tapBlock(0, 63, 5);
+  for (const f of mc.events.entityHurt) f({ hurtEntity: player });
+  assert.ok(!isInCamera(player) && locked.size === 0);
+  player.setDynamicProperty("slib:inCamera", true);
+  locked.add(4);
+  for (const f of mc.events.playerSpawn) f({ player, initialSpawn: true });
+  assert.ok(locked.size === 0 && !player.getDynamicProperty("slib:inCamera"));
+});

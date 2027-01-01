@@ -1,6 +1,7 @@
 import { StructureSaveMode, system, world } from "@minecraft/server";
 import { ModalFormData } from "@minecraft/server-ui";
 import { prettyName } from "./build.js";
+import { isInCamera, startCamera } from "./camera.js";
 import { showForm } from "./forms.js";
 import { MAX_SIZE, isTooBig, outline, regionOf, sizeOf, toName } from "./region.js";
 
@@ -88,6 +89,7 @@ async function openMenu(player, selection) {
   /** @type {[string, () => unknown][]} */
   const buttons = [
     ["Save this region", () => save(player, selection)],
+    ["Build here with the free camera", () => startCamera(player, { region })],
     ["Add a layer on top", resize(1, 0)],
     ["Add a layer below", resize(0, -1)],
   ];
@@ -164,7 +166,7 @@ async function save(player, selection) {
 function update(player) {
   const selection = selectionOf(player);
   if (!selection) return hint(player, "§bTap the first corner");
-  hint(player, selection.region ? `§b${sizeText(selection.region)}  §7Tap for options` : "§bTap the opposite corner");
+  if (!isInCamera(player)) hint(player, selection.region ? `§b${sizeText(selection.region)}  §7Tap for options` : "§bTap the opposite corner");
   for (const point of outline(selection.region ?? regionOf(selection.first, selection.first), 160)) {
     try {
       player.dimension.spawnParticle("slib:outline", point);
