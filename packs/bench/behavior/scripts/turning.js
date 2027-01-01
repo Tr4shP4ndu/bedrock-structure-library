@@ -13,7 +13,7 @@ const LIES_DOWN = /piston$|dispenser$|dropper$|observer$|barrel$|_rod$|button$|c
 
 /** The values of each state in the order that turning goes through them, clockwise first. @type {[string, (id: string) => (string | number | boolean)[]][]} */
 const WAYS = [
-  ["facing_direction", (id) => (LIES_DOWN.test(id) ? ALL : id.endsWith("hopper") ? [...SIDES, "down"] : SIDES).map((way) => NUMBERED.indexOf(way))],
+  ["facing_direction", (id) => (LIES_DOWN.test(id) ? ALL : id.endsWith("hopper") ? [...SIDES, "down"] : /_(skull|head)$/.test(id) ? ["up", ...SIDES] : SIDES).map((way) => NUMBERED.indexOf(way))],
   ["minecraft:facing_direction", () => ALL],
   ["minecraft:block_face", () => ALL],
   ["minecraft:cardinal_direction", () => SIDES],
@@ -26,11 +26,16 @@ const WAYS = [
   ["rail_direction", () => [0, 1]],
 ];
 /** The same for the half of the block space it is in. @type {[string, (string | boolean)[]][]} */
-const HALVES = [["upside_down_bit", [false, true]], ["minecraft:vertical_half", ["bottom", "top"]]];
+const HALVES = [
+  ["upside_down_bit", [false, true]], ["minecraft:vertical_half", ["bottom", "top"]],
+  ["attachment", ["standing", "hanging", "side"]], ["hanging", [false, true]], // grindstones and bells, and lanterns
+];
+/** All names of states that say how a block is turned. */
+export const TURN_STATES = [...WAYS, ...HALVES].map(([name]) => name);
 
 /** Every way to turn a block. One or none means that it can't be turned. @param {BlockData} block @returns {States[]} */
 export function turnsOf({ id, states }) {
-  const way = WAYS.find(([key]) => key in states), half = HALVES.find(([key]) => key in states);
+  const way = WAYS.find(([key]) => key in states), half = id.endsWith("hanging_sign") ? undefined : HALVES.find(([key]) => key in states);
   /** @type {States[]} */
   const ways = way ? way[1](id).map((value) => ({ ...states, [way[0]]: value })) : [states];
   return half ? half[1].flatMap((value) => ways.map((s) => ({ ...s, [half[0]]: value }))) : ways;
@@ -54,4 +59,15 @@ export function frontOf({ id, states }) {
     return /piston$/.test(id) ? OPPOSITE[way] ?? way : way; // pistons save the other side, unless it is up or down
   }
   return String(states["minecraft:facing_direction"] ?? states["minecraft:cardinal_direction"] ?? states["minecraft:block_face"] ?? "");
+}
+
+/**
+ * How the game would place a block for someone who looks this way: most fronts point to the player, and stairs and observers away.
+ * Undefined if the block has no clear front. @param {BlockData} block @param {number} yaw @returns {BlockData | undefined}
+ */
+export function placedFrom(block, yaw) {
+  const view = ["south", "west", "north", "east"][((Math.round(yaw / 90) % 4) + 4) % 4];
+  const front = /stairs$|observer$/.test(block.id) ? view : OPPOSITE[view];
+  const states = turnsOf(block).find((way) => frontOf({ id: block.id, states: way }) === front);
+  return states && { id: block.id, states };
 }

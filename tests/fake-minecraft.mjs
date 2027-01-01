@@ -14,6 +14,8 @@ export const blocks = new Map();
 export const inventories = new Map();
 export const entities = [];
 export let failPlacing = { id: undefined };
+/** Tests put the tags of blocks here. */
+export const tags = {};
 const key = (p) => `${p.x},${p.y},${p.z}`;
 
 class Permutation {
@@ -22,6 +24,7 @@ class Permutation {
   getAllStates() { return { ...this.states }; }
   getState(n) { return this.states[n]; }
   withState(n, v) { return new Permutation(this.type.id, { ...this.states, [n]: v }); }
+  hasTag(t) { return (tags[this.type.id] ?? []).includes(t); }
   getItemStack() { return new ItemStack(this.type.id, 1); }
 }
 class ItemStack {

@@ -6,9 +6,10 @@ import { prettyName } from "./build.js";
 import { hasPetNear } from "./helpers.js";
 import { buildsForFree, countInventory, giveItems, takeItems, usableItem } from "./items.js";
 import { getLoadedBlock } from "./plan.js";
-import { frontOf, nextTurn } from "./turning.js";
+import { findTool, toolFor, toolName, wearTool } from "./tools.js";
+import { TURN_STATES, frontOf, nextTurn, placedFrom } from "./turning.js";
 
-/** @import { Dimension, Entity, Player, Vector3 } from "@minecraft/server" */
+/** @import { Block, Dimension, Entity, Player, Vector3 } from "@minecraft/server" */
 /** @import { BlockData, States } from "./blocks.js" */
 /** @import { Region } from "./region.js" */
 /** @typedef {{ block: BlockData, item: string, count: number, isFree: boolean }} Placed */
@@ -52,6 +53,11 @@ const LOCKED = [InputPermissionCategory.LateralMovement, InputPermissionCategory
 /** @type {Record<string, [number, number, number]>} */
 const SIDES = { Up: [0, 1, 0], Down: [0, -1, 0], North: [0, 0, -1], South: [0, 0, 1], West: [-1, 0, 0], East: [1, 0, 0] };
 
+/** Items that make a block with another name. @type {Record<string, string>} */
+const BLOCKS = { "minecraft:repeater": "minecraft:unpowered_repeater", "minecraft:comparator": "minecraft:unpowered_comparator", "minecraft:redstone": "minecraft:redstone_wire" };
+/** @param {string} item */
+const blockIdOf = (item) => BLOCKS[item] ?? item;
+
 /** @type {Map<string, Session>} */
 const sessions = new Map();
 
@@ -77,7 +83,7 @@ function note(session, text) {
 function isBlockItem(id) {
   if (!id || EMPTY.has(id)) return false;
   try {
-    return !!BlockPermutation.resolve(id);
+    return !!BlockPermutation.resolve(blockIdOf(id));
   } catch {
     return false;
   }
@@ -92,15 +98,48 @@ function saveTurn(player, { id, states }) {
   player.setDynamicProperty(TURNS, JSON.stringify(Object.fromEntries([...Object.entries(others).slice(1 - MAX_TURNS), [id, states]])));
 }
 
-/** The block an item makes, turned like the last time, or else to go with the view. Undefined if it can't be built like this. @param {Player} player @param {string} id @returns {BlockData | undefined} */
-function blockFor(player, id) {
-  const states = BlockPermutation.resolve(id).getAllStates();
+/** The states of a block as it is placed first, including directions that the game leaves out of its list. @param {string} id @returns {States} */
+function statesOf(id) {
+  const permutation = BlockPermutation.resolve(id), states = permutation.getAllStates();
+  for (const name of TURN_STATES) {
+    const value = name in states ? undefined : permutation.getState(/** @type {any} */ (name));
+    if (value !== undefined) states[name] = value;
+  }
+  return states;
+}
+
+/** Makes sure that every state is really set, because the game can ignore some of them without an error. @param {BlockData} block */
+function permutationFor({ id, states }) {
+  let permutation = BlockPermutation.resolve(id, /** @type {any} */ (states));
+  for (const [name, value] of Object.entries(states)) {
+    if (permutation.getState(/** @type {any} */ (name)) === value) continue;
+    try {
+      permutation = permutation.withState(/** @type {any} */ (name), /** @type {any} */ (value));
+    } catch {
+      // checkTurn tells the player if this matters.
+    }
+  }
+  return permutation;
+}
+
+/** Tells the player if the game turned a block another way than was asked. @param {Player} player @param {Block} target @param {BlockData} wanted */
+function checkTurn(player, target, { id, states }) {
+  const { permutation } = target;
+  if (permutation.type.id !== id) return; // something changed it, for example redstone
+  const wrong = TURN_STATES.filter((name) => name in states && name !== "rail_direction" && permutation.getState(/** @type {any} */ (name)) !== states[name]);
+  if (wrong.length) player.sendMessage(`§e${prettyName(id)} didn't turn.§r ${wrong.map((name) => `${name}: asked ${states[name]}, got ${permutation.getState(/** @type {any} */ (name))}`).join("; ")}. It has ${JSON.stringify(permutation.getAllStates())}`);
+}
+
+/** The block an item makes, turned like the last time, or else to go with the view. Undefined if it can't be built like this. @param {Player} player @param {string} item @returns {BlockData | undefined} */
+function blockFor(player, item) {
+  const id = blockIdOf(item), states = statesOf(id);
   const block = { id, states };
   if (id.startsWith("slib:") || mustPlaceByHand(block) || ("upper_block_bit" in states && !id.endsWith("carpet"))) return undefined;
   if ("persistent_bit" in states) states.persistent_bit = true; // leaves placed by a player don't wither
   const saved = savedTurns(player)[id];
   if (saved) return { id, states: { ...states, ...saved } };
-  return turnBlock(block, ((Math.round(player.getRotation().y / 90) % 4) + 4) % 4) ?? block;
+  const { y: yaw } = player.getRotation();
+  return placedFrom(block, yaw) ?? turnBlock(block, ((Math.round(yaw / 90) % 4) + 4) % 4) ?? block;
 }
 
 /** @param {Player} player */
@@ -184,7 +223,9 @@ function turn(player, session) {
   const next = nextTurn(block);
   if (!next) return note(session, `§e${prettyName(block.id)} looks the same from every side`);
   if (placed) {
-    getLoadedBlock(session.dimension, cell)?.setPermutation(BlockPermutation.resolve(block.id, /** @type {any} */ (next.block.states)));
+    const target = getLoadedBlock(session.dimension, cell);
+    target?.setPermutation(permutationFor(next.block));
+    if (target) checkTurn(player, target, next.block);
     placed.block = next.block;
   }
   if (session.block?.id === block.id) session.block = next.block;
@@ -282,10 +323,18 @@ function update(player, session) {
   const amount = item && !isFree ? ` x${countInventory(player).get(item) ?? 0}` : "";
   tell(player, system.currentTick < session.noteUntil ? String(session.note)
     : goesDown ? "§7Going down. To stop, let go of sneak or press it again"
-    : look === LOOKS.ours ? "§eTap to take this block away"
+    : look === LOOKS.ours ? takeAwayText(player, session, cell)
     : !item ? "§bPick a block in your hotbar  §7An empty slot leaves"
     : look === LOOKS.taken ? `§c${prettyName(item)}${amount}  §7Something is here`
     : `§b${prettyName(item)}${amount}  §7Tap to place`);
+}
+
+/** @param {Player} player @param {Session} session @param {Vector3} cell */
+function takeAwayText(player, session, cell) {
+  const block = getLoadedBlock(session.dimension, cell), need = block && !buildsForFree(player) && toolFor(block.permutation);
+  if (!need) return "§eTap to take this block away";
+  const tool = findTool(player, need);
+  return tool ? `§eTap to take this block away  §7${prettyName(tool.item.typeId)}${tool.left === Infinity ? "" : `, ${tool.left} uses left`}` : `§cYou need ${toolName(need)} to take this away`;
 }
 
 /** @param {Dimension} dimension @param {Vector3} at */
@@ -309,7 +358,13 @@ function tap(player) {
     const before = /** @type {Placed} */ (placed.get(key));
     const inside = target.getComponent("minecraft:inventory")?.container;
     if (inside && inside.emptySlotsCount < inside.size) return note(session, "§eThere is something inside, so take it away by hand");
+    const need = buildsForFree(player) ? undefined : toolFor(target.permutation), tool = need && findTool(player, need);
+    if (need && !tool) {
+      player.playSound("note.bass");
+      return note(session, `§cYou need ${toolName(need)} to take this away`);
+    }
     target.setType("minecraft:air");
+    if (tool) wearTool(player, tool);
     placed.delete(key);
     if (!before.isFree) giveItems(player, before.item, before.count);
     dimension.playSound("random.pop", middle, { pitch: 0.7 });
@@ -323,12 +378,13 @@ function tap(player) {
   const count = itemCount(block), isFree = buildsForFree(player);
   if (!isFree && !takeItems(player, item, count)) return note(session, `§cYou have no ${prettyName(item)} left`);
   try {
-    target.setPermutation(BlockPermutation.resolve(block.id, /** @type {any} */ (block.states)));
+    target.setPermutation(permutationFor(block));
   } catch (e) {
     if (!isFree) giveItems(player, item, count);
     throw e;
   }
   placed.set(key, { block, item, count, isFree });
+  checkTurn(player, target, block);
   dimension.playSound("random.pop", middle, { pitch: 1.2 });
   dimension.spawnParticle("slib:spark", middle);
 }

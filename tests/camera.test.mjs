@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import * as mc from "./fake-minecraft.mjs";
-import { frontOf, nextTurn, turnsOf } from "../packs/bench/behavior/scripts/turning.js";
+import { frontOf, nextTurn, placedFrom, turnsOf } from "../packs/bench/behavior/scripts/turning.js";
 
 const { isInCamera, startCamera, startCameras } = await import("../packs/bench/behavior/scripts/camera.js");
 startCameras();
 const m = (name) => `minecraft:${name}`;
 const resolve = globalThis.__fake["@minecraft/server"].BlockPermutation.resolve;
 globalThis.__fake["@minecraft/server"].BlockPermutation.resolve = (id, states) => {
-  if (!/stone|dirt|stairs|bed$|sand|observer/.test(id)) throw new Error("not a block");
+  if (!/stone|dirt|stairs|bed$|sand|observer|unpowered/.test(id)) throw new Error("not a block");
   return resolve(id, states ?? (id.endsWith("observer") ? { "minecraft:facing_direction": "south", powered_bit: false } : id.endsWith("stairs") ? { weirdo_direction: 3, upside_down_bit: false } : {}));
 };
 
@@ -168,6 +168,12 @@ test("turning goes through every direction once, and the arrow shows the front",
   assert.equal(all("oak_log", { pillar_axis: "y" }).length, 3);
   assert.equal(all("oak_slab", { "minecraft:vertical_half": "bottom" }).length, 2);
   assert.equal(all("crafter", { crafting: false, orientation: "up_north" }).length, 12);
+  assert.equal(all("grindstone", { attachment: "standing", direction: 0 }).length, 12);
+  assert.equal(all("lantern", { hanging: false }).length, 2);
+  assert.equal(all("furnace", { "minecraft:cardinal_direction": "south" }).length, 4);
+  const front = (id, states) => frontOf(placedFrom({ id: m(id), states }, 0) ?? { id: "", states: {} }); // looking south
+  assert.equal(front("furnace", { "minecraft:cardinal_direction": "south" }), "north", "faces the player");
+  assert.equal(front("observer", { "minecraft:facing_direction": "down" }), "south", "watches what the player looks at");
   assert.equal(nextTurn({ id: m("stone"), states: {} }), undefined);
 });
 
@@ -232,4 +238,77 @@ test("being hurt, or joining again, gives the view back", async () => {
   locked.add(4);
   for (const f of mc.events.playerSpawn) f({ player, initialSpawn: true });
   assert.ok(locked.size === 0 && !player.getDynamicProperty("slib:inCamera"));
+});
+
+test("states that the game ignores are set again, and the player hears about it if that fails", async () => {
+  const fake = globalThis.__fake["@minecraft/server"].BlockPermutation, before = fake.resolve;
+  // Like a game that drops this state from resolve, and from the list of states.
+  fake.resolve = (id, states) => {
+    const p = before(id, states);
+    if (!id.endsWith("observer")) return p;
+    p.states["minecraft:facing_direction"] = "down";
+    return p;
+  };
+  try {
+    inventory.items[5] = { typeId: m("observer"), amount: 9, maxAmount: 64 };
+    await tapBlock(0, 63, 5);
+    player.selectedSlotIndex = 5;
+    await mc.tick(4);
+    await tapAir();
+    assert.equal(mc.getBlock(0, 64, 5).permutation.getState("minecraft:facing_direction"), "south");
+    assert.equal(mc.messages.length, 1, "only the welcome");
+  } finally {
+    fake.resolve = before;
+  }
+});
+
+test("a repeater is a block too", async () => {
+  inventory.items[5] = { typeId: m("repeater"), amount: 2, maxAmount: 64 };
+  await tapBlock(0, 63, 5);
+  player.selectedSlotIndex = 5;
+  await mc.tick(4);
+  await tapAir();
+  assert.equal(at(0, 64, 5), m("unpowered_repeater"));
+  assert.equal(inventory.total(m("repeater")), 1);
+});
+
+test("in Survival, taking a block away needs the right tool and wears it down", async () => {
+  const tool = (typeId, damage, level = 0) => {
+    const durability = { damage, maxDurability: 100, unbreakable: false, getDamageChance: (n) => 100 / (n + 1) };
+    return { typeId: m(typeId), amount: 1, maxAmount: 1, getComponent: (n) => (n === "minecraft:durability" ? durability : { getEnchantment: () => level && { level } }), durability };
+  };
+  inventory.getItem = (i) => inventory.items[i];
+  mc.tags[m("stone")] = ["minecraft:is_pickaxe_item_destructible", "minecraft:iron_tier_destructible"];
+  const random = Math.random;
+  try {
+    await tapBlock(0, 63, 5);
+    await tapAir();
+    inventory.items[4] = tool("iron_axe", 0);
+    inventory.items[5] = tool("stone_pickaxe", 0);
+    inventory.items[7] = tool("iron_pickaxe", 99);
+    await tapAir();
+    assert.equal(at(0, 64, 5), m("stone"), "wrong kind, too weak, and about to break");
+    assert.match(said, /need a iron pickaxe|need an iron pickaxe/);
+    const best = (inventory.items[8] = tool("diamond_pickaxe", 10)), good = (inventory.items[7] = tool("iron_pickaxe", 50, 1));
+    inventory.items[6] = undefined; // room for the block
+    Math.random = () => 0.4;
+    await mc.tick(40);
+    assert.match(said, /Iron Pickaxe, 49 uses left/);
+    await tapAir();
+    assert.equal(at(0, 64, 5), m("air"));
+    assert.equal(inventory.total(m("stone")), 2, "the block comes back");
+    assert.deepEqual([good.durability.damage, best.durability.damage], [51, 10]);
+    await tapAir();
+    Math.random = () => 0.6;
+    await tapAir();
+    assert.equal(good.durability.damage, 51, "Unbreaking spares it half of the time");
+    await tapAir();
+    player.mode = "Creative";
+    inventory.items[7] = inventory.items[8] = undefined;
+    await tapAir();
+    assert.equal(at(0, 64, 5), m("air"), "Creative needs nothing");
+  } finally {
+    Math.random = random;
+    delete mc.tags[m("stone")];
+  }
 });
