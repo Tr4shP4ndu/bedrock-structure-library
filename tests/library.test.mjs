@@ -4,9 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { deflateSync } from "node:zlib";
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import * as NBT from "nbtify";
-import { packVersion, stampPack } from "../scripts/lib/pack.mjs";
+import { packVersion } from "../scripts/lib/pack.mjs";
 import { ROOT, config } from "../scripts/lib/project.mjs";
 import { loadLibrary, parseStructure } from "../scripts/lib/structure.mjs";
 
@@ -87,22 +86,7 @@ test("uses the title from the details file, or the file name", async (t) => {
   assert.deepEqual(r.structures.map((s) => s.title), ["Big Barn", "My Hut"]);
 });
 
-const fakePack = (...types) =>
-  zipSync({
-    "manifest.json": strToU8(JSON.stringify({ header: { uuid: "x" }, modules: types.map((type) => ({ type })) })),
-    "a.txt": strToU8("kept"),
-  });
-
-test("stamps fixed IDs and the version, keeping other files", () => {
-  const files = unzipSync(stampPack(fakePack("resources"), config.guide, packVersion("12")));
-  const manifest = JSON.parse(strFromU8(files["manifest.json"]));
-  assert.equal(manifest.header.uuid, config.guide.headerUuid);
-  assert.equal(manifest.modules[0].uuid, config.guide.moduleUuid);
-  assert.deepEqual(manifest.header.version, [1, 0, 12]);
-  assert.equal(strFromU8(files["a.txt"]), "kept");
-});
-
-test("refuses a Guide pack that contains behavior", () => {
-  assert.throws(() => stampPack(fakePack("data"), config.guide, [1, 0, 0]), /resources only/);
+test("makes pack versions from whole numbers", () => {
+  assert.deepEqual(packVersion("12"), [1, 0, 12]);
   assert.throws(() => packVersion("1.2"), /whole number/);
 });

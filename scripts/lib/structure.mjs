@@ -1,55 +1,13 @@
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
-import { inflateSync } from "node:zlib";
-import * as NBT from "nbtify";
+import { structureId } from "./bench.mjs";
+import { readStructure } from "./read.mjs";
 
 export const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
-/** The structure's in-game ID. */
-export const structureId = (name) => name.replaceAll("-", "_");
-
-const AIR = new Set(["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]);
-
-// Some real exports contain repeated sections, which strict mode refuses.
-const readNbt = async (bytes) =>
-  (await NBT.read(bytes, { endian: "little", compression: null, bedrockLevel: false, strict: false })).data;
-
-/** Parses .mcstructure bytes (little-endian NBT). Throws an Error with a readable message if invalid. */
+/** Checks .mcstructure bytes. Throws an Error with a readable message if invalid. */
 export async function parseStructure(bytes) {
-  let root;
-  let structure;
-  try {
-    root = await readNbt(bytes);
-    structure = root.structure;
-    // Format version 2 (Minecraft 26.50+) can store this section as zlib-compressed NBT.
-    if (structure instanceof Int8Array) {
-      structure = await readNbt(inflateSync(structure, { maxOutputLength: 500_000_000 }));
-    }
-  } catch (e) {
-    throw new Error(`not a readable .mcstructure file (${e.message})`);
-  }
-  const size = root.size && Array.from(root.size, Number);
-  if (size?.length !== 3 || size.some((n) => !Number.isInteger(n) || n < 1)) {
-    throw new Error("missing or invalid structure size");
-  }
-  const layers = structure?.block_indices;
-  const palette = structure?.palette?.default?.block_palette;
-  if (!layers?.length || !Array.isArray(palette)) {
-    throw new Error("missing block data");
-  }
-  const volume = size[0] * size[1] * size[2];
-  const indices = Array.from(layers, (layer) => Array.from(layer, Number));
-  indices.forEach((layer, i) => {
-    // The second (waterlogging) layer may legitimately be empty.
-    if (layer.length !== volume && !(i > 0 && layer.length === 0)) {
-      throw new Error(`block layer ${i} has ${layer.length} entries, expected ${volume}`);
-    }
-    if (layer.some((n) => n < -1 || n >= palette.length)) {
-      throw new Error(`block layer ${i} refers to a block that is not in the palette`);
-    }
-  });
-  const blockCount = indices[0].filter((n) => n >= 0 && !AIR.has(String(palette[n].name))).length;
-  if (blockCount === 0) throw new Error("structure contains no blocks");
+  const { size, blockCount } = await readStructure(bytes);
   return { size, blockCount };
 }
 
@@ -94,7 +52,6 @@ export async function loadLibrary(dir, limits) {
       errors.push(`${file}: ${e.message}`);
     }
   }
-  // HoloPrint built 40 varied structures into one pack in testing, but ran out of memory at 80.
   if (structureFiles.length > limits.maxStructures) {
     errors.push(`${structureFiles.length} structures is over the limit of ${limits.maxStructures} per pack`);
   }
@@ -110,7 +67,7 @@ async function readMeta(file) {
     throw new Error(`its .json file is invalid (${e.message})`);
   }
   const meta = {};
-  for (const key of ["title", "author", "description"]) {
+  for (const key of ["title", "author", "description", "folder"]) {
     if (raw?.[key] === undefined) continue;
     if (typeof raw[key] !== "string") throw new Error(`"${key}" in its .json file must be text`);
     meta[key] = raw[key];

@@ -1,4 +1,5 @@
 import { afterMirror, originAfterTurn } from "./gizmo.js";
+import { rotate } from "./rotate.js";
 import { STRUCTURES } from "./structures.js";
 
 /** @import { Block, Entity, Vector3 } from "@minecraft/server" */
@@ -33,6 +34,24 @@ export const originOf = ({ location: l }) => ({ x: Math.floor(l.x), y: Math.floo
 
 /** @param {Entity} e @param {"slib:layer" | "slib:rotation"} name */
 export const numberOf = (e, name) => Number(e.getProperty(name));
+
+/** What the workers do. Their moves are in the hologram's animation, made by scripts/lib/crew.mjs. */
+export const CREW = { AWAY: 0, IDLE: 1, BUILDING: 2, CHEERING: 3 };
+
+/** Whether the player wants to see the workers. @param {Entity} hologram */
+export const showsCrew = (hologram) => hologram.getDynamicProperty("noCrew") !== true;
+
+/** @param {Entity} hologram @param {number} doing one of CREW */
+export function setCrew(hologram, doing) {
+  const next = showsCrew(hologram) ? doing : CREW.AWAY;
+  if (hologram.getProperty("slib:crew") !== next) hologram.setProperty("slib:crew", next);
+}
+
+/** Sends the workers to a block. @param {Entity} hologram @param {Vector3} pos counted from the hologram's first block */
+export function sendCrew(hologram, pos) {
+  const at = rotate(pos, (4 - numberOf(hologram, "slib:rotation")) % 4); // the model is turned afterwards
+  for (const axis of /** @type {const} */ (["x", "y", "z"])) hologram.setProperty(`slib:at_${axis}`, Math.abs(at[axis]));
+}
 
 /** Shows a structure, in place of the current one if there is one. @param {Block} bench @param {{ name: string }} structure */
 export function showHologram(bench, structure) {

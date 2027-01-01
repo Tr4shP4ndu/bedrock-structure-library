@@ -3,3 +3,7 @@ node_modules/
 dist/
 .DS_Store
 *.mcworld
+app/Local.xcconfig
+.build/
+xcuserdata/
+app/BuildLibrary/Engine.bundle/

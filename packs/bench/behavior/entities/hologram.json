@@ -37,6 +37,56 @@
           "type": "bool",
           "default": false,
           "client_sync": true
+        },
+        "slib:look": {
+          "type": "int",
+          "range": [
+            0,
+            3
+          ],
+          "default": 0,
+          "client_sync": true
+        },
+        "slib:blue": {
+          "type": "bool",
+          "default": true,
+          "client_sync": true
+        },
+        "slib:crew": {
+          "type": "int",
+          "range": [
+            0,
+            3
+          ],
+          "default": 0,
+          "client_sync": true
+        },
+        "slib:at_x": {
+          "type": "int",
+          "range": [
+            0,
+            383
+          ],
+          "default": 0,
+          "client_sync": true
+        },
+        "slib:at_y": {
+          "type": "int",
+          "range": [
+            0,
+            383
+          ],
+          "default": 0,
+          "client_sync": true
+        },
+        "slib:at_z": {
+          "type": "int",
+          "range": [
+            0,
+            383
+          ],
+          "default": 0,
+          "client_sync": true
         }
       }
     },

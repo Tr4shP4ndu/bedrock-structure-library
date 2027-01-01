@@ -8,6 +8,17 @@
     },
     "slib_gizmo:entity_alphablend": {
       "depthFunc": "Always"
+    },
+    "slib_area:entity_alphablend": {
+      "+states": [
+        "DisableCulling",
+        "DisableDepthWrite"
+      ]
+    },
+    "slib_glow:entity_alphablend": {
+      "+states": [
+        "DisableDepthWrite"
+      ]
     }
   }
 }

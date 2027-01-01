@@ -8,21 +8,28 @@
       "crafting_table"
     ],
     "pattern": [
-      "PLP",
-      "WCW"
+      "DPD",
+      "RCR",
+      "WNW"
     ],
     "key": {
+      "D": {
+        "item": "minecraft:diamond"
+      },
       "P": {
         "item": "minecraft:paper"
       },
-      "L": {
-        "item": "minecraft:lapis_lazuli"
-      },
-      "W": {
-        "tag": "minecraft:planks"
+      "R": {
+        "item": "minecraft:redstone_block"
       },
       "C": {
         "item": "minecraft:chest"
+      },
+      "N": {
+        "item": "minecraft:netherite_ingot"
+      },
+      "W": {
+        "tag": "minecraft:planks"
       }
     },
     "unlock": [

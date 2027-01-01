@@ -3,3 +3,5 @@ entity.slib:hologram.name=Structure Hologram
 entity.slib:gizmo.name=Hologram Gizmo
 item.slib:wand=Blueprint Wand
 item.slib:scanner=Blueprint Scanner
+entity.slib:board.name=Materials Board
+action.interact.slib_board=Open storage

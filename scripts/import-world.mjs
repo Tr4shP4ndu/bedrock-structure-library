@@ -3,7 +3,8 @@ import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ROOT, config } from "./lib/project.mjs";
-import { NAME_PATTERN, parseStructure, structureId } from "./lib/structure.mjs";
+import { structureId } from "./lib/bench.mjs";
+import { NAME_PATTERN, parseStructure } from "./lib/structure.mjs";
 import { structuresInWorld } from "./lib/world.mjs";
 
 const args = process.argv.slice(2);

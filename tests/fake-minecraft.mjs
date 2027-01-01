@@ -8,8 +8,10 @@ export const startup = [];
 export const forms = [];
 export const messages = [];
 export const structures = new Map();
+export const particles = [];
 export const worldStructures = new Map();
 export const blocks = new Map();
+export const inventories = new Map();
 export const entities = [];
 export let failPlacing = { id: undefined };
 const key = (p) => `${p.x},${p.y},${p.z}`;
@@ -45,6 +47,11 @@ class Block {
     if (p.type.id === failPlacing.id) throw new Error("fake failure");
     blocks.set(key(this.location), p);
   }
+  /** Tests put what is inside a block into `inventories`. */
+  getComponent(name) {
+    const container = name === "minecraft:inventory" && /chest|hopper|barrel/.test(this.typeId) ? (inventories.get(key(this.location)) ?? inventories.set(key(this.location), new Container(Array(this.typeId.endsWith("hopper") ? 5 : 27).fill(undefined))).get(key(this.location))) : undefined;
+    return container && { container };
+  }
   setType(id) { blocks.set(key(this.location), new Permutation(id)); }
 }
 export const setBlock = (p, id, states) => blocks.set(key(p), new Permutation(id, states));
@@ -57,7 +64,9 @@ export const dimension = {
   loaded: () => true,
   getBlock: (p) => (dimension.loaded(p) ? new Block(p) : undefined),
   getEntities: ({ type }) => entities.filter((e) => e.typeId === type && e.isValid),
-  spawnParticle() {},
+  spawnParticle(id, at, vars) { particles.push({ id, at, vars }); },
+  playSound() {},
+  getPlayers: () => players,
   spawnItem: (item) => dropped.push(item),
   spawnEntity(typeId, location) {
     const props = { "slib:layer": -1, "slib:rotation": 0, "slib:structure": 0, "slib:hover": 0, "slib:mirrored": false };
@@ -79,7 +88,7 @@ export function addStructure(id, size, cells) {
 }
 
 export const players = [];
-export const events = { itemUse: [], playerInteractWithBlock: [] };
+export const events = { itemUse: [], playerInteractWithBlock: [], playerInteractWithEntity: [], entityHitEntity: [] };
 const system = {
   currentTick: 0,
   run: (f) => void f(),
@@ -104,7 +113,7 @@ export async function tick(count = 1) {
 }
 
 const server = {
-  system, ItemStack, BlockPermutation: Permutation, StructureSaveMode: { World: "World" }, GameMode: { Creative: "Creative", Survival: "Survival" },
+  system, ItemStack, InputMode: { Touch: "Touch" }, MolangVariableMap: class { setVector3(name, v) { this[name] = v; } setFloat(name, v) { this[name] = v; } }, BlockPermutation: Permutation, StructureSaveMode: { World: "World" }, GameMode: { Creative: "Creative", Survival: "Survival" },
   world: {
     getDynamicProperty: (k) => saved.get(k),
     setDynamicProperty: (k, v) => (v === undefined ? saved.delete(k) : saved.set(k, v)),
@@ -116,7 +125,7 @@ const server = {
         if (worldStructures.has(id)) throw new Error("already exists");
         worldStructures.set(id, { from, to, options });
       },
-    }, afterEvents: { entityLoad: { subscribe() {} }, playerLeave: { subscribe() {} }, itemUse: { subscribe: (f) => events.itemUse.push(f) } },
+    }, afterEvents: { playerInteractWithEntity: { subscribe: (f) => events.playerInteractWithEntity.push(f) }, entityHitEntity: { subscribe: (f) => events.entityHitEntity.push(f) }, entityLoad: { subscribe() {} }, playerLeave: { subscribe() {} }, itemUse: { subscribe: (f) => events.itemUse.push(f) } },
     beforeEvents: { playerInteractWithBlock: { subscribe: (f) => events.playerInteractWithBlock.push(f) } },
     getAllPlayers: () => players },
 };
@@ -124,7 +133,8 @@ class ActionFormData {
   buttons = [];
   title(t) { this.titleText = t; return this; }
   body(b) { this.bodyText = b; return this; }
-  button(b) { this.buttons.push(b); return this; }
+  icons = [];
+  button(b, icon) { this.buttons.push(b); this.icons.push(icon); return this; }
   show() { return new Promise((resolve) => forms.push({ ...this, resolve })); }
 }
 class ModalFormData {
@@ -147,7 +157,7 @@ registerHooks({
       return { format: "module", source, shortCircuit: true };
     }
     if (url.endsWith("/scripts/structures.js")) {
-      return { format: "module", source: "export const STRUCTURES = globalThis.__structures;", shortCircuit: true };
+      return { format: "module", source: "export const STRUCTURES = globalThis.__structures; export const ICONS = ['stone'];", shortCircuit: true };
     }
     return next(url, context);
   },

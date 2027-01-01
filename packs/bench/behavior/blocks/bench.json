@@ -7,17 +7,44 @@
         "category": "items"
       },
       "states": {
-        "slib:filled": [
+        "slib:amount": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "slib:open": [
+          false,
+          true
+        ],
+        "slib:lever": [
           false,
           true
         ]
+      },
+      "traits": {
+        "minecraft:placement_direction": {
+          "enabled_states": [
+            "minecraft:cardinal_direction"
+          ],
+          "y_rotation_offset": 180
+        }
       }
     },
     "components": {
       "minecraft:geometry": {
         "identifier": "geometry.slib.bench",
         "bone_visibility": {
-          "goods": false
+          "drawer_closed": true,
+          "drawer_open": false,
+          "lever_on": false,
+          "lever_off": true,
+          "stuff1_closed": false,
+          "stuff1_open": false,
+          "stuff2_closed": false,
+          "stuff2_open": false,
+          "stuff3_closed": false,
+          "stuff3_open": false
         }
       },
       "minecraft:material_instances": {
@@ -29,20 +56,69 @@
           "texture": "slib_bench_wood",
           "render_method": "opaque"
         },
-        "crate": {
-          "texture": "slib_bench_crate",
+        "oak": {
+          "texture": "slib_bench_oak",
           "render_method": "opaque"
         },
         "blueprint": {
           "texture": "slib_bench_blueprint",
           "render_method": "opaque"
         },
+        "roll": {
+          "texture": "slib_bench_roll",
+          "render_method": "opaque"
+        },
         "goods": {
           "texture": "slib_bench_goods",
           "render_method": "opaque"
         },
-        "roll": {
-          "texture": "slib_bench_roll",
+        "chest": {
+          "texture": "slib_bench_chest",
+          "render_method": "opaque"
+        },
+        "metal": {
+          "texture": "slib_bench_metal",
+          "render_method": "opaque"
+        },
+        "iron": {
+          "texture": "slib_bench_iron",
+          "render_method": "opaque"
+        },
+        "ember": {
+          "texture": "slib_bench_ember",
+          "render_method": "opaque",
+          "face_dimming": false
+        },
+        "unlit": {
+          "texture": "slib_bench_unlit",
+          "render_method": "opaque",
+          "face_dimming": false
+        },
+        "core": {
+          "texture": "slib_bench_core",
+          "render_method": "opaque",
+          "face_dimming": false
+        },
+        "frost": {
+          "texture": "slib_bench_frost",
+          "render_method": "opaque",
+          "face_dimming": false
+        },
+        "ice": {
+          "texture": "slib_bench_ice",
+          "render_method": "opaque",
+          "face_dimming": false
+        },
+        "brick": {
+          "texture": "slib_bench_brick",
+          "render_method": "opaque"
+        },
+        "gem": {
+          "texture": "slib_bench_gem",
+          "render_method": "opaque"
+        },
+        "gold": {
+          "texture": "slib_bench_gold",
           "render_method": "opaque"
         }
       },
@@ -54,19 +130,398 @@
       "minecraft:movable": {
         "movement_type": "immovable"
       },
-      "slib:bench": {}
+      "slib:bench": {},
+      "minecraft:tick": {
+        "interval_range": [
+          10,
+          10
+        ],
+        "looping": true
+      }
     },
     "permutations": [
       {
-        "condition": "q.block_state('slib:filled')",
+        "condition": "q.block_state('minecraft:cardinal_direction') == 'north'",
+        "components": {
+          "minecraft:transformation": {
+            "rotation": [
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      {
+        "condition": "q.block_state('minecraft:cardinal_direction') == 'west'",
+        "components": {
+          "minecraft:transformation": {
+            "rotation": [
+              0,
+              90,
+              0
+            ]
+          }
+        }
+      },
+      {
+        "condition": "q.block_state('minecraft:cardinal_direction') == 'south'",
+        "components": {
+          "minecraft:transformation": {
+            "rotation": [
+              0,
+              180,
+              0
+            ]
+          }
+        }
+      },
+      {
+        "condition": "q.block_state('minecraft:cardinal_direction') == 'east'",
+        "components": {
+          "minecraft:transformation": {
+            "rotation": [
+              0,
+              -90,
+              0
+            ]
+          }
+        }
+      },
+      {
+        "condition": "q.block_state('slib:amount') == 0 && !q.block_state('slib:open') && !q.block_state('slib:lever')",
         "components": {
           "minecraft:geometry": {
             "identifier": "geometry.slib.bench",
             "bone_visibility": {
-              "goods": true
+              "drawer_closed": true,
+              "drawer_open": false,
+              "lever_on": false,
+              "lever_off": true,
+              "stuff1_closed": false,
+              "stuff1_open": false,
+              "stuff2_closed": false,
+              "stuff2_open": false,
+              "stuff3_closed": false,
+              "stuff3_open": false
+            }
+          },
+          "minecraft:light_emission": 4
+        }
+      },
+      {
+        "condition": "q.block_state('slib:amount') == 0 && !q.block_state('slib:open') && q.block_state('slib:lever')",
+        "components": {
+          "minecraft:geometry": {
+            "identifier": "geometry.slib.bench",
+            "bone_visibility": {
+              "drawer_closed": true,
+              "drawer_open": false,
+              "lever_on": true,
+              "lever_off": false,
+              "stuff1_closed": false,
+              "stuff1_open": false,
+              "stuff2_closed": false,
+              "stuff2_open": false,
+              "stuff3_closed": false,
+              "stuff3_open": false
+            }
+          },
+          "minecraft:light_emission": 11
+        }
+      },
+      {
+        "condition": "q.block_state('slib:amount') == 0 && q.block_state('slib:open') && !q.block_state('slib:lever')",
+        "components": {
+          "minecraft:geometry": {
+            "identifier": "geometry.slib.bench",
+            "bone_visibility": {
+              "drawer_open": true,
+              "drawer_closed": false,
+              "lever_on": false,
+              "lever_off": true,
+              "stuff1_open": false,
+              "stuff1_closed": false,
+              "stuff2_open": false,
+              "stuff2_closed": false,
+              "stuff3_open": false,
+              "stuff3_closed": false
+            }
+          },
+          "minecraft:light_emission": 4
+        }
+      },
+      {
+        "condition": "q.block_state('slib:amount') == 0 && q.block_state('slib:open') && q.block_state('slib:lever')",
+        "components": {
+          "minecraft:geometry": {
+            "identifier": "geometry.slib.bench",
+            "bone_visibility": {
+              "drawer_open": true,
+              "drawer_closed": false,
+              "lever_on": true,
+              "lever_off": false,
+              "stuff1_open": false,
+              "stuff1_closed": false,
+              "stuff2_open": false,
+              "stuff2_closed": false,
+              "stuff3_open": false,
+              "stuff3_closed": false
+            }
+          },
+          "minecraft:light_emission": 11
+        }
+      },
+      {
+        "condition": "q.block_state('slib:amount') == 1 && !q.block_state('slib:open') && !q.block_state('slib:lever')",
+        "components": {
+          "minecraft:geometry": {
+            "identifier": "geometry.slib.bench",
+            "bone_visibility": {
+              "drawer_closed": true,
+              "drawer_open": false,
+              "lever_on": false,
+              "lever_off": true,
+              "stuff1_closed": true,
+              "stuff1_open": false,
+              "stuff2_closed": false,
+              "stuff2_open": false,
+              "stuff3_closed": false,
+              "stuff3_open": false
             }
           },
           "minecraft:light_emission": 9
+        }
+      },
+      {
+        "condition": "q.block_state('slib:amount') == 1 && !q.block_state('slib:open') && q.block_state('slib:lever')",
+        "components": {
+          "minecraft:geometry": {
+            "identifier": "geometry.slib.bench",
+            "bone_visibility": {
+              "drawer_closed": true,
+              "drawer_open": false,
+              "lever_on": true,
+              "lever_off": false,
+              "stuff1_closed": true,
+              "stuff1_open": false,
+              "stuff2_closed": false,
+              "stuff2_open": false,
+              "stuff3_closed": false,
+              "stuff3_open": false
+            }
+          },
+          "minecraft:light_emission": 11
+        }
+      },
+      {
+        "condition": "q.block_state('slib:amount') == 1 && q.block_state('slib:open') && !q.block_state('slib:lever')",
+        "components": {
+          "minecraft:geometry": {
+            "identifier": "geometry.slib.bench",
+            "bone_visibility": {
+              "drawer_open": true,
+              "drawer_closed": false,
+              "lever_on": false,
+              "lever_off": true,
+              "stuff1_open": true,
+              "stuff1_closed": false,
+              "stuff2_open": false,
+              "stuff2_closed": false,
+              "stuff3_open": false,
+              "stuff3_closed": false
+            }
+          },
+          "minecraft:light_emission": 9
+        }
+      },
+      {
+        "condition": "q.block_state('slib:amount') == 1 && q.block_state('slib:open') && q.block_state('slib:lever')",
+        "components": {
+          "minecraft:geometry": {
+            "identifier": "geometry.slib.bench",
+            "bone_visibility": {
+              "drawer_open": true,
+              "drawer_closed": false,
+              "lever_on": true,
+              "lever_off": false,
+              "stuff1_open": true,
+              "stuff1_closed": false,
+              "stuff2_open": false,
+              "stuff2_closed": false,
+              "stuff3_open": false,
+              "stuff3_closed": false
+            }
+          },
+          "minecraft:light_emission": 11
+        }
+      },
+      {
+        "condition": "q.block_state('slib:amount') == 2 && !q.block_state('slib:open') && !q.block_state('slib:lever')",
+        "components": {
+          "minecraft:geometry": {
+            "identifier": "geometry.slib.bench",
+            "bone_visibility": {
+              "drawer_closed": true,
+              "drawer_open": false,
+              "lever_on": false,
+              "lever_off": true,
+              "stuff1_closed": true,
+              "stuff1_open": false,
+              "stuff2_closed": true,
+              "stuff2_open": false,
+              "stuff3_closed": false,
+              "stuff3_open": false
+            }
+          },
+          "minecraft:light_emission": 9
+        }
+      },
+      {
+        "condition": "q.block_state('slib:amount') == 2 && !q.block_state('slib:open') && q.block_state('slib:lever')",
+        "components": {
+          "minecraft:geometry": {
+            "identifier": "geometry.slib.bench",
+            "bone_visibility": {
+              "drawer_closed": true,
+              "drawer_open": false,
+              "lever_on": true,
+              "lever_off": false,
+              "stuff1_closed": true,
+              "stuff1_open": false,
+              "stuff2_closed": true,
+              "stuff2_open": false,
+              "stuff3_closed": false,
+              "stuff3_open": false
+            }
+          },
+          "minecraft:light_emission": 11
+        }
+      },
+      {
+        "condition": "q.block_state('slib:amount') == 2 && q.block_state('slib:open') && !q.block_state('slib:lever')",
+        "components": {
+          "minecraft:geometry": {
+            "identifier": "geometry.slib.bench",
+            "bone_visibility": {
+              "drawer_open": true,
+              "drawer_closed": false,
+              "lever_on": false,
+              "lever_off": true,
+              "stuff1_open": true,
+              "stuff1_closed": false,
+              "stuff2_open": true,
+              "stuff2_closed": false,
+              "stuff3_open": false,
+              "stuff3_closed": false
+            }
+          },
+          "minecraft:light_emission": 9
+        }
+      },
+      {
+        "condition": "q.block_state('slib:amount') == 2 && q.block_state('slib:open') && q.block_state('slib:lever')",
+        "components": {
+          "minecraft:geometry": {
+            "identifier": "geometry.slib.bench",
+            "bone_visibility": {
+              "drawer_open": true,
+              "drawer_closed": false,
+              "lever_on": true,
+              "lever_off": false,
+              "stuff1_open": true,
+              "stuff1_closed": false,
+              "stuff2_open": true,
+              "stuff2_closed": false,
+              "stuff3_open": false,
+              "stuff3_closed": false
+            }
+          },
+          "minecraft:light_emission": 11
+        }
+      },
+      {
+        "condition": "q.block_state('slib:amount') == 3 && !q.block_state('slib:open') && !q.block_state('slib:lever')",
+        "components": {
+          "minecraft:geometry": {
+            "identifier": "geometry.slib.bench",
+            "bone_visibility": {
+              "drawer_closed": true,
+              "drawer_open": false,
+              "lever_on": false,
+              "lever_off": true,
+              "stuff1_closed": true,
+              "stuff1_open": false,
+              "stuff2_closed": true,
+              "stuff2_open": false,
+              "stuff3_closed": true,
+              "stuff3_open": false
+            }
+          },
+          "minecraft:light_emission": 9
+        }
+      },
+      {
+        "condition": "q.block_state('slib:amount') == 3 && !q.block_state('slib:open') && q.block_state('slib:lever')",
+        "components": {
+          "minecraft:geometry": {
+            "identifier": "geometry.slib.bench",
+            "bone_visibility": {
+              "drawer_closed": true,
+              "drawer_open": false,
+              "lever_on": true,
+              "lever_off": false,
+              "stuff1_closed": true,
+              "stuff1_open": false,
+              "stuff2_closed": true,
+              "stuff2_open": false,
+              "stuff3_closed": true,
+              "stuff3_open": false
+            }
+          },
+          "minecraft:light_emission": 11
+        }
+      },
+      {
+        "condition": "q.block_state('slib:amount') == 3 && q.block_state('slib:open') && !q.block_state('slib:lever')",
+        "components": {
+          "minecraft:geometry": {
+            "identifier": "geometry.slib.bench",
+            "bone_visibility": {
+              "drawer_open": true,
+              "drawer_closed": false,
+              "lever_on": false,
+              "lever_off": true,
+              "stuff1_open": true,
+              "stuff1_closed": false,
+              "stuff2_open": true,
+              "stuff2_closed": false,
+              "stuff3_open": true,
+              "stuff3_closed": false
+            }
+          },
+          "minecraft:light_emission": 9
+        }
+      },
+      {
+        "condition": "q.block_state('slib:amount') == 3 && q.block_state('slib:open') && q.block_state('slib:lever')",
+        "components": {
+          "minecraft:geometry": {
+            "identifier": "geometry.slib.bench",
+            "bone_visibility": {
+              "drawer_open": true,
+              "drawer_closed": false,
+              "lever_on": true,
+              "lever_off": false,
+              "stuff1_open": true,
+              "stuff1_closed": false,
+              "stuff2_open": true,
+              "stuff2_closed": false,
+              "stuff3_open": true,
+              "stuff3_closed": false
+            }
+          },
+          "minecraft:light_emission": 11
         }
       }
     ]

@@ -5,8 +5,8 @@
     "slib_bench_wood": {
       "textures": "textures/slib/bench_wood"
     },
-    "slib_bench_crate": {
-      "textures": "textures/slib/bench_crate"
+    "slib_bench_oak": {
+      "textures": "textures/slib/bench_oak"
     },
     "slib_bench_blueprint": {
       "textures": "textures/slib/bench_blueprint"
@@ -16,6 +16,39 @@
     },
     "slib_bench_goods": {
       "textures": "textures/slib/bench_goods"
+    },
+    "slib_bench_chest": {
+      "textures": "textures/slib/bench_chest"
+    },
+    "slib_bench_metal": {
+      "textures": "textures/slib/bench_metal"
+    },
+    "slib_bench_iron": {
+      "textures": "textures/slib/bench_iron"
+    },
+    "slib_bench_ember": {
+      "textures": "textures/slib/bench_ember"
+    },
+    "slib_bench_unlit": {
+      "textures": "textures/slib/bench_unlit"
+    },
+    "slib_bench_core": {
+      "textures": "textures/slib/bench_core"
+    },
+    "slib_bench_frost": {
+      "textures": "textures/slib/bench_frost"
+    },
+    "slib_bench_ice": {
+      "textures": "textures/slib/bench_ice"
+    },
+    "slib_bench_brick": {
+      "textures": "textures/slib/bench_brick"
+    },
+    "slib_bench_gem": {
+      "textures": "textures/slib/bench_gem"
+    },
+    "slib_bench_gold": {
+      "textures": "textures/slib/bench_gold"
     }
   }
 }

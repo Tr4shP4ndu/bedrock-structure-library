@@ -1,11 +1,26 @@
-# Bedrock Structure Library
+# Build Library
 
-Turns `.mcstructure` files into a Minecraft Bedrock pack that shows them as holograms to build from in survival.
+An iPhone app that copies builds out of your Minecraft Bedrock worlds and turns them into packs, right on the phone. You can then see a build as a hologram in survival, and even have it built for you.
 
-## Add a structure
+1. Export a world from Minecraft and open it in the app.
+2. Choose a build on the map, trim it in 3D and save it.
+3. Tap **Add to Minecraft** to get the Structure Bench add-on with your builds inside. It shows holograms, keeps materials, checks for mistakes and can build for you. It contains a behavior pack, so it **turns off achievements** in worlds that use it.
+
+The same add-on can also be made on a computer or by GitHub, without the app.
+
+## Put the app on your iPhone
+You need a Mac with Xcode and Node.js 22 or newer. The app needs iOS 18 or newer, and its source is in `app/`.
+
+1. Run `npm install`, then `npm run build:app-engine`. Run the second one again after changing `packs/bench`, `scripts/lib` or `app/engine`.
+2. Put `DEVELOPMENT_TEAM = <your team ID>` in `app/Local.xcconfig`.
+3. Open `app/BuildLibrary.xcodeproj` and run it on your iPhone.
+
+Minecraft's textures are downloaded from Mojang's [bedrock-samples](https://github.com/Mojang/bedrock-samples) when first needed, and kept. They are not part of this repository. Without internet the first time, everything still works, in plain colors.
+
+## Without the app: add a structure to this repository
 1. Put the file in `structures/`, named like `stone-bridge.mcstructure` (lowercase letters, numbers, `-`, `_`).
 2. Optional: add `stone-bridge.json` with `title`, `author` and `description`.
-3. Push to `main`. GitHub checks the files and publishes a release containing both packs.
+3. Push to `main`. GitHub checks the files and publishes a release containing the add-on.
 
 ### Bring builds over from a world
 This works from iPhone, which can no longer export `.mcstructure` files.
@@ -18,43 +33,41 @@ This works from iPhone, which can no longer export `.mcstructure` files.
 
 Structures saved with Structure Blocks are imported too. Only the structures are copied, not the rest of the world, but they include sign text and chest contents, so check before publishing. Never upload the `.mcworld` file itself to a public repository.
 
-## Use it on iPhone
-1. Download `structure-guide.mcpack` from the latest release and open it in Minecraft.
-2. Turn it on under the world's **Resource Packs**, then place an armor stand.
-
-| Hold this item | Action |
-|---|---|
-| Arrow | Change structure |
-| Stick | Move hologram |
-| Copper ingot | Rotate hologram |
-| Leather / feather | Next / previous layer |
-| Flint | Change layer mode |
-| Iron ingot | Check for mistakes |
-| Amethyst shard | Change transparency |
-| Brick | Show or hide |
-
-The Guide pack contains no behavior pack and needs no experiments.
-
 ## Structure Bench
-`structure-bench.mcaddon` adds a craftable bench (paper, lapis lazuli, paper above any planks, chest, planks) that shows a hologram, lists materials, checks for mistakes and builds for you. It needs Minecraft 26.30 or newer and no experiments. It contains a behavior pack, so **it turns off achievements** in worlds that use it. Don't use it together with the Guide pack.
+`structure-bench.mcaddon` adds a craftable bench that shows a hologram, lists materials, checks for mistakes and builds for you. It needs Minecraft 26.30 or newer and no experiments. It contains a behavior pack, so **it turns off achievements** in worlds that use it.
 
-- The bench stores materials itself. Tap it with a needed material in your hand, or use **Feed from my inventory**. It only takes what the build still needs, and never takes named items.
+- **Crafting:** the bench is powerful, so it is expensive. In a crafting table, from top to bottom:
+
+  | | | |
+  |---|---|---|
+  | Diamond | Paper | Diamond |
+  | Block of Redstone | Chest | Block of Redstone |
+  | Any planks | Netherite Ingot | Any planks |
+- Tap a part of the bench to use it. Its name shows above the hotbar when you aim at it:
+  - **Blueprint:** choose a build. **Move, turn and more** opens the full menu, where you can also switch to simple menus if a game update breaks the book and chest screens.
+  - **Drawer, or anywhere below the table top:** see what is in storage and what is still needed, and put items in. The drawer looks fuller as it fills, so everyone nearby can see it.
+  - **Torch lever:** start building, or stop.
+  - **Wand and scanner:** take them, or put them back.
+- The **materials board** beside the bench shows what the build needs, 8 items at a time, most needed first. Each has a live count, such as 12/64, and a green tick once there is enough. Aim at the **arrows at its sides** and tap to turn the page (up to 8 pages). Tap anywhere else on it to put in the item you hold, or to open the storage. It needs two free blocks next to the bench and can be hidden in the full menu.
+- Little glowing **workers** in construction helmets fly around the hologram with tiny wands, gather where blocks are being placed, and cheer when the build is finished. **Hide workers** in the full menu sends them away.
+- When blocks are in the way, the box around the hologram gets **red** edges, the blocks get white crosses, and players nearby see how many are left to clear. Blocks that only need turning get a **yellow arrow**. The box is **light blue** for a moment when the build is finished.
+- Holograms use the textures from your own game, so they follow your texture packs, with a light blue tint. **Show block colors** in the full menu removes the tint. Pictures in the menus and on the board always have Minecraft's default look.
+- **Containers:** auto-build also fills chests, barrels, hoppers, furnaces and the like with what they held when the build was saved. It uses your items, or none in Creative. Blocks come first, so missing contents never stop a build: add them later and pull the lever again. Potions, enchanted gear and other special items are left for you, and **Leave containers empty** in the full menu turns this off.
+- Sneak and tap the bench to put in everything you carry that the build needs. Named items are never taken.
 - **Blueprint Wand** (lapis lazuli above a stick): tap a bench to select it, then aim at the gizmo on its hologram. Tap an arrow to grab it, look around to drag, and tap to drop. The yellow handle rotates, the purple one mirrors left to right as you see it, and the white cube carries the hologram to where you look. Sneak and tap while dragging to undo.
 - **Take items out** returns everything. Breaking the bench drops what is inside.
 - Items are taken one block at a time, so you can stop and carry on later.
 - Existing blocks are never replaced.
-- Place these yourself: liquids, waterlogging, beds, banners, shulker boxes, flower pots and a few others. Sign text and chest contents are not copied.
+- Place these yourself: liquids, waterlogging, beds, banners, shulker boxes, flower pots and a few others. Sign text is not copied.
 
-## Build locally
+## Build the packs on a computer
 Needs Node.js 22 or newer.
 
 ```sh
 npm install
-npx playwright install --only-shell chromium
 npm test
-npm run build:guide -- --preview
 npm run build:bench
 ```
 
-## Credits and license
-Holograms are made with [HoloPrint](https://github.com/SuperLlama88888/holoprint) by SuperLlama88888. Generated packs are licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): share them freely with credit, but never sell them or put them behind ads. The Guide pack changes only the pack's IDs and version. The Structure Bench reuses HoloPrint's generated models and textures on its own entity.
+## Credits
+Minecraft's textures belong to Mojang. The pictures of builds and items in packs made here are drawn with them, and a few blocks' textures are copied, so check Mojang's rules before you sell or publish a pack. This project is not made or approved by Mojang or Microsoft.
