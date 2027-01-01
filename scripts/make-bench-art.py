@@ -261,6 +261,11 @@ save_icon("camera", [
     "................", "................", "...YYY...RRRR...", "...YYY..RFFFFR..", ".RRRRRRRRRRRRRR.", ".RFFFFFFFFFFFFR.", ".RFFFFRRRRFFIFR.", ".RFFFRffffRFFFR.",
     ".RFFRffIIffRFFR.", ".RFFRfIWWIfRFFR.", ".RFFRfIWWWfRFFR.", ".RFFRffWWffRFFR.", ".RFFFRffffRFFFR.", ".RRRRRRRRRRRRRR.", "................", "................",
 ], {"R": (226, 176, 255), "F": (112, 44, 214), "f": (38, 120, 250), "I": (120, 214, 255), "W": (240, 252, 255), "Y": (250, 200, 50)})
+# The button that leaves the camera: an open door with an arrow.
+save_icon("leave", [
+    "................", ".RRRRRRRRR......", ".RFFFFFFFR......", ".RFffffFFR......", ".RFffffFFR..Y...", ".RFffffFFR..YY..", ".RFffffYYYYYYYY.", ".RFfffWYYYYYYYYY",
+    ".RFffffYYYYYYYY.", ".RFffffFFR..YY..", ".RFffffFFR..Y...", ".RFffffFFR......", ".RFFFFFFFR......", ".RRRRRRRRR......", "................", "................",
+], {"R": (255, 150, 130), "F": (200, 40, 36), "f": (236, 74, 62), "W": (255, 240, 220), "Y": (250, 200, 50)})
 # The little fella's egg: its face under the helmet, in the same glowing style.
 save_icon("helper_egg", [
     "................", "......HHHH......", "....HHYYYYHH....", "...HYYYYYYYYH...", "...HYYYWWYYYH...", "..OOOOOIIOOOOO..",

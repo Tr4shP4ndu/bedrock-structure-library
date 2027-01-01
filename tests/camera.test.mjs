@@ -222,16 +222,58 @@ test("stays inside a selected area", async () => {
   assert.deepEqual(cursor(), [5, 66, 9]);
 });
 
-test("needs the little fella in Survival, and a slot to leave with", async () => {
+test("needs the little fella in Survival", async () => {
   pet.location = { x: 90, y: 64, z: 0 };
   await tapBlock(0, 63, 5);
   assert.ok(!isInCamera(player));
   assert.match(said, /little fella/);
-  player.mode = "Creative";
-  for (let i = 1; i < 9; i++) inventory.items[i] = { typeId: m("stone"), amount: 1, maxAmount: 64 };
+});
+
+test("the leave button is there while the camera is on", async () => {
+  await tapBlock(0, 63, 5);
+  assert.equal(inventory.items[8].typeId, "slib:leave");
+  assert.equal(inventory.items[8].lockMode, "slot");
+  player.selectedSlotIndex = 8;
+  await mc.tick(1);
+  assert.ok(!isInCamera(player));
+  assert.equal(inventory.total("slib:leave"), 0);
+});
+
+test("a full hotbar makes room for the leave button, and gets its item back", async () => {
+  const items = ["slib:camera", ...["stone", "dirt", "sand", "apple", "stone", "stone", "stone", "oak_sign"].map(m), m("dirt"), undefined];
+  inventory = new mc.Container(items.map((id) => id && [id, 7]));
+  await tapBlock(0, 63, 5);
+  assert.deepEqual([inventory.items[8].typeId, inventory.items[10].typeId], ["slib:leave", m("oak_sign")]);
+  player.selectedSlotIndex = 8;
+  await mc.tick(1);
+  assert.deepEqual([inventory.items[8].typeId, inventory.items[8].amount, inventory.items[10]], [m("oak_sign"), 7, undefined]);
+  inventory.items[10] = { typeId: m("dirt"), amount: 1, maxAmount: 64 };
+  player.selectedSlotIndex = 0;
   await tapBlock(0, 63, 5);
   assert.ok(!isInCamera(player));
-  assert.match(said, /Keep one hotbar slot/);
+  assert.match(said, /inventory is full/);
+});
+
+test("a controller steps through the blocks, past everything else, and to the leave button", async () => {
+  player.inputInfo.lastInputModeUsed = "Gamepad";
+  inventory.items[5] = { typeId: m("observer"), amount: 9, maxAmount: 64 };
+  await tapBlock(0, 63, 5);
+  const press = async (way) => {
+    player.selectedSlotIndex = (player.selectedSlotIndex + way + 9) % 9;
+    await mc.tick(4);
+    assert.ok(isInCamera(player));
+    assert.equal(player.selectedSlotIndex, 0);
+    return said;
+  };
+  assert.match(said, /Stone/);
+  assert.match(await press(1), /Oak Stairs/);
+  assert.match(await press(1), /Observer/, "past the bed and the apple");
+  assert.match(await press(1), /Leave the camera/);
+  assert.match(await press(1), /Stone/, "round again");
+  assert.match(await press(-1), /Leave the camera/);
+  await tapAir();
+  assert.ok(!isInCamera(player));
+  assert.equal(at(0, 64, 5), m("air"), "nothing was placed");
 });
 
 test("being hurt, or joining again, gives the view back", async () => {

@@ -17,6 +17,9 @@
           "*": "Material.default"
         },
         {
+          "fill": "Material.fill"
+        },
+        {
           "arrow_*": "Material.arrow"
         }
       ],
@@ -26,6 +29,9 @@
       "part_visibility": [
         {
           "*": true
+        },
+        {
+          "fill": "q.property('slib:look') == 0"
         },
         {
           "arrow_down": "q.property('slib:facing') == 1"

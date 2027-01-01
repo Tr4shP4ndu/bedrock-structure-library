@@ -1,0 +1,18 @@
+{
+  "format_version": "1.21.90",
+  "minecraft:item": {
+    "description": {
+      "identifier": "slib:leave",
+      "menu_category": {
+        "category": "none"
+      }
+    },
+    "components": {
+      "minecraft:icon": "slib_leave",
+      "minecraft:display_name": {
+        "value": "Leave the camera"
+      },
+      "minecraft:max_stack_size": 1
+    }
+  }
+}

@@ -5,7 +5,8 @@
       "identifier": "slib:cursor",
       "materials": {
         "default": "entity_alphablend",
-        "arrow": "slib_gizmo"
+        "arrow": "slib_gizmo",
+        "fill": "slib_glow"
       },
       "textures": {
         "look0": "textures/slib/cursor_0",

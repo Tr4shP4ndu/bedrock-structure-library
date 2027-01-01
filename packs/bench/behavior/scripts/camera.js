@@ -1,6 +1,6 @@
 // The Free Camera: the player stays where they are, while the view circles a block that flies around and builds.
 // It uses the free camera and not the orbit camera, because that one jumps inside the blocks it can't see through.
-import { BlockPermutation, BlockTypes, ButtonState, EasingType, EntitySwingSource, InputButton, InputPermissionCategory, system, world } from "@minecraft/server";
+import { BlockPermutation, BlockTypes, ButtonState, EasingType, EntitySwingSource, InputButton, InputMode, InputPermissionCategory, ItemLockMode, ItemStack, system, world } from "@minecraft/server";
 import { CHANGES_ALONE, EMPTY, itemCount, mustPlaceByHand, placedAs, turnBlock, withoutOldNames } from "./blocks.js";
 import { prettyName } from "./build.js";
 import { hasPetNear } from "./helpers.js";
@@ -25,6 +25,9 @@ import { TURN_STATES, frontOf, nextTurn, placedFrom, turnsOf } from "./turning.j
  * @property {string} [item] the item that is placed
  * @property {BlockData} [block] the block it makes, turned the way the player wants
  * @property {Map<string, Placed>} placed
+ * @property {number} picked the hotbar slot of that item, or of the leave button for a controller
+ * @property {{ way: number, tick: number }} step the last step through the hotbar with a controller or a mouse wheel
+ * @property {{ hotbar: number, bag: number, id: string } | undefined} moved what made room for the leave button
  * @property {boolean} waitsForSneak the player was sneaking already, so that doesn't count as going down yet
  * @property {{ Jump: number, Sneak: number }} pressed when each button was last pressed
  * @property {number} lastTap
@@ -34,6 +37,7 @@ import { TURN_STATES, frontOf, nextTurn, placedFrom, turnsOf } from "./turning.j
  */
 
 export const CAMERA = "slib:camera";
+const LEAVE = "slib:leave"; // in the hotbar while the camera is on
 const CURSOR = "slib:cursor";
 const TURNS = "slib:turns"; // how the player last turned each kind of block
 const MAX_TURNS = 100;
@@ -148,6 +152,37 @@ function release(player) {
   player.camera.clear();
   for (const category of LOCKED) player.inputPermissions.setPermissionCategory(category, true);
   player.setDynamicProperty(IN_CAMERA, undefined);
+  const bag = player.getComponent("minecraft:inventory")?.container;
+  for (let i = 0; i < (bag?.size ?? 0); i++) if (bag?.getItem(i)?.typeId === LEAVE) bag.setItem(i, undefined);
+}
+
+/** Puts the leave button in the hotbar: in an empty slot, or else something moves to the rest of the inventory for now. Returns false if everything is full. @param {Player} player @param {number} toolSlot */
+function addLeaveButton(player, toolSlot) {
+  const bag = player.getComponent("minecraft:inventory")?.container;
+  if (!bag) return false;
+  const button = new ItemStack(LEAVE, 1);
+  button.lockMode = ItemLockMode.slot; // so it can't be dropped or put in a chest
+  const empty = [8, 7, 6, 5, 4, 3, 2, 1, 0].find((i) => i !== toolSlot && !bag.getItem(i));
+  if (empty !== undefined) {
+    bag.setItem(empty, button);
+    return { moved: undefined };
+  }
+  const last = toolSlot === 8 ? 7 : 8, item = bag.getItem(last);
+  for (let i = 9; item && i < bag.size; i++) {
+    if (bag.getItem(i)) continue;
+    bag.setItem(i, item);
+    bag.setItem(last, button);
+    return { moved: { hotbar: last, bag: i, id: item.typeId } };
+  }
+  return false;
+}
+
+/** Puts back what made room for the leave button, if it is still where it was put. @param {Player} player @param {Session} session */
+function moveBack(player, { moved }) {
+  const bag = player.getComponent("minecraft:inventory")?.container, item = moved && bag?.getItem(moved.bag);
+  if (!bag || !moved || item?.typeId !== moved.id || bag.getItem(moved.hotbar)) return;
+  bag.setItem(moved.hotbar, item);
+  bag.setItem(moved.bag, undefined);
 }
 
 /** Gives the view and the controls back. @param {Player} player @param {string} [why] */
@@ -157,6 +192,7 @@ function leave(player, why) {
   if (session?.cursor.isValid) session.cursor.remove();
   if (!player.isValid) return;
   release(player);
+  if (session) moveBack(player, session);
   tell(player, why ?? "§bBack to normal");
 }
 
@@ -168,10 +204,6 @@ export function startCamera(player, { at, region }) {
   if (isInCamera(player)) return;
   if (!buildsForFree(player) && !hasPetNear(player, PET_RANGE)) return tell(player, "§eThe Free Camera needs your little fella nearby");
   const slot = player.selectedSlotIndex;
-  const others = Array.from({ length: 9 }, (_, i) => i).filter((i) => i !== slot);
-  if (others.every((i) => isBlockItem(player.getComponent("minecraft:inventory")?.container?.getItem(i)?.typeId))) {
-    return tell(player, "§eKeep one hotbar slot without a block. You need it to leave the camera.");
-  }
   const home = { ...player.location }, here = cellOf(home);
   const first = at ?? (region ? { x: Math.floor((region.min.x + region.max.x) / 2), y: region.min.y, z: Math.floor((region.min.z + region.max.z) / 2) } : here);
   const area = region ?? { min: { x: first.x - RANGE, y: first.y - RANGE, z: first.z - RANGE }, max: { x: first.x + RANGE, y: first.y + RANGE, z: first.z + RANGE } };
@@ -186,13 +218,19 @@ export function startCamera(player, { at, region }) {
 
   const { dimension } = player;
   const cursor = dimension.spawnEntity(CURSOR, { ...middle, y: middle.y - 0.5 });
+  const room = addLeaveButton(player, slot);
+  if (!room) {
+    cursor.remove();
+    return tell(player, "§eYour inventory is full. Make room for one item first.");
+  }
   /** @type {Session} */
   const session = {
     dimension, region: limits, slot, at: middle, speed: { x: 0, y: 0, z: 0 }, cursor, home, placed: new Map(),
     waitsForSneak: player.isSneaking, pressed: { Jump: -100, Sneak: -100 }, lastTap: system.currentTick, lastTurn: -100, noteUntil: 0,
+    picked: slot, step: { way: 0, tick: -100 }, moved: room.moved,
   };
-  session.item = others.map((i) => usableItem(player, i)?.typeId).find((id) => isBlockItem(id) && blockFor(player, String(id)));
-  session.block = session.item ? blockFor(player, session.item) : undefined;
+  const block = hotbar(player).findIndex((_, i) => canPlace(player, i));
+  if (block >= 0) choose(player, session, block);
   sessions.set(player.id, session);
   try {
     player.setDynamicProperty(IN_CAMERA, true);
@@ -203,7 +241,10 @@ export function startCamera(player, { at, region }) {
     throw e;
   }
   player.playSound("random.orb");
-  player.sendMessage("§bFree Camera:§r fly with the joystick, hold jump to go up, and sneak to go down. Pick a block in your hotbar and tap to place it. The attack button turns it, and so does picking it again. Tap a block you placed to take it away. §ePick an empty slot or a tool to leave.");
+  const isPad = player.inputInfo.lastInputModeUsed === InputMode.Gamepad;
+  player.sendMessage("§bFree Camera:§r fly with the " + (isPad ? "left stick, hold jump to go up, and sneak to go down. The shoulder buttons choose a block, the button for placing places it, and the button for attacking turns it."
+    : "joystick, hold jump to go up, and sneak to go down. Pick a block in your hotbar and tap to place it. The attack button turns it, and so does picking it again.")
+    + " Do the same on a block you placed to take it away or turn it. §eTo leave, choose the red door in your hotbar.");
 }
 
 /** Looks at the flying block from wherever the player turns to. The short glide fills in the frames between two ticks. @param {Player} player @param {Session} session */
@@ -285,27 +326,62 @@ function lookAt(session, cell) {
 /** What is in the hotbar. @param {Player} player @returns {(string | undefined)[]} */
 const hotbar = (player) => Array.from({ length: 9 }, (_, i) => player.getComponent("minecraft:inventory")?.container?.getItem(i)?.typeId);
 
-/** Picking an empty slot leaves the camera, and so does another tool. @param {string | undefined} id */
+/** The leave button, an empty slot and other tools leave the camera. @param {string | undefined} id */
 const leaves = (id) => !id || (id !== CAMERA && (id.startsWith("slib:") || /_(sword|pickaxe|axe|shovel|hoe)$/.test(id)));
 
-/** The player picked another hotbar slot: a block is for building, and an empty slot or a tool leaves. Returns whether the camera goes on. @param {Player} player @param {Session} session */
+/** @param {Player} player @param {number} slot */
+function canPlace(player, slot) {
+  const id = usableItem(player, slot)?.typeId;
+  return !!id && isBlockItem(id) && !!blockFor(player, id);
+}
+
+/** @param {Player} player @param {Session} session @param {number} slot */
+function choose(player, session, slot) {
+  session.picked = slot;
+  session.item = hotbar(player)[slot];
+  session.block = session.item ? blockFor(player, session.item) : undefined;
+  session.noteUntil = 0;
+}
+
+/** Whether a controller, or a mouse wheel, is stepping through the hotbar. The tool always goes back to its slot, so only the direction counts. @param {Player} player @param {Session} session @param {number} way */
+function isStep(player, { step }, way) {
+  const mode = player.inputInfo.lastInputModeUsed;
+  // With a keyboard, the first step may also be a number key. More steps the same way soon after it are a wheel.
+  return mode === InputMode.Gamepad || (mode === InputMode.KeyboardAndMouse && Math.abs(way) === 1 && step.way === way && system.currentTick - step.tick < 20);
+}
+
+/** The player picked another hotbar slot: a block is for building, and the leave button leaves. Returns whether the camera goes on. @param {Player} player @param {Session} session */
 function pickSlot(player, session) {
   const slot = player.selectedSlotIndex;
   if (slot === session.slot) return true;
-  const id = hotbar(player)[slot];
-  if (!id || leaves(id) || (!isBlockItem(id) && !hotbar(player).some(leaves))) {
+  const ids = hotbar(player), id = ids[slot];
+  const way = ((slot - session.slot + 13) % 9) - 4; // the short way round, from -4 to 4
+  const steps = isStep(player, session, way);
+  session.step = { way, tick: system.currentTick };
+  if (steps) {
+    player.selectedSlotIndex = session.slot;
+    // On to the next block or the leave button. That one only leaves when it is used, or it would be impossible to get past it.
+    for (let left = Math.abs(way), i = session.picked, n = 0; left > 0 && n < 36; n++) {
+      i = (i + Math.sign(way) + 9) % 9;
+      if (ids[i] !== LEAVE && !canPlace(player, i)) continue;
+      session.picked = i;
+      left--;
+    }
+    if (ids[session.picked] !== LEAVE) choose(player, session, session.picked);
+    player.playSound("random.click");
+    return true;
+  }
+  if (!id || leaves(id)) {
     leave(player);
     return false;
   }
   player.selectedSlotIndex = session.slot;
-  if (!isBlockItem(id)) note(session, `§e${prettyName(id)} has to be placed by hand  §7An empty slot leaves`);
+  if (!isBlockItem(id)) note(session, `§e${prettyName(id)} has to be placed by hand  §7The red door leaves`);
   else if (!usableItem(player, slot)) note(session, "§eBlocks with a name are never used");
-  else if (id === session.item) turn(player, session);
-  else if (!blockFor(player, id)) note(session, `§e${prettyName(id)} has to be placed by hand`);
+  else if (id === session.item && session.picked === slot && player.inputInfo.lastInputModeUsed !== InputMode.KeyboardAndMouse) turn(player, session);
+  else if (!blockFor(player, id)) note(session, `§e${prettyName(id)} has to be placed by hand  §7The red door leaves`);
   else {
-    session.item = id;
-    session.block = blockFor(player, id);
-    session.noteUntil = 0;
+    choose(player, session, slot);
     player.playSound("random.click");
   }
   return true;
@@ -335,13 +411,17 @@ function update(player, session) {
   if (system.currentTick % 4) return;
   const { item } = session;
   const amount = item && !isFree ? ` x${countInventory(player).get(item) ?? 0}` : "";
-  tell(player, system.currentTick < session.noteUntil ? String(session.note)
+  tell(player, isOnLeave(player, session) ? "§cLeave the camera?  §7Press the button for placing"
+    : system.currentTick < session.noteUntil ? String(session.note)
     : goesDown ? "§7Going down. To stop, let go of sneak or press it again"
     : look === LOOKS.ours ? takeAwayText(player, session, cell)
-    : !item ? "§bPick a block in your hotbar  §7An empty slot leaves"
+    : !item ? "§bPick a block in your hotbar  §7The red door leaves"
     : look === LOOKS.taken ? `§c${prettyName(item)}${amount}  §7Something is here`
     : `§b${prettyName(item)}${amount}  §7Tap to place`);
 }
+
+/** Only a controller can stop on the leave button. @param {Player} player @param {Session} session */
+const isOnLeave = (player, session) => hotbar(player)[session.picked] === LEAVE;
 
 /** @param {Player} player @param {Session} session @param {Vector3} cell */
 function takeAwayText(player, session, cell) {
@@ -362,6 +442,7 @@ function tap(player) {
   const repeats = system.currentTick - session.lastTap < TAP_PAUSE;
   session.lastTap = system.currentTick;
   if (repeats) return;
+  if (isOnLeave(player, session)) return leave(player);
   const { dimension, item, placed } = session;
   const cell = cellOf(session.at), key = keyOf(cell), look = lookAt(session, cell);
   const target = getLoadedBlock(dimension, cell);
@@ -460,6 +541,7 @@ export function startCameras() {
   });
   world.afterEvents.itemUse.subscribe(({ source, itemStack }) => {
     if (isInCamera(source)) return safely(source, () => tap(source));
+    if (itemStack.typeId === LEAVE) return release(source); // left over, for example after a crash
     if (itemStack.typeId !== CAMERA) return;
     // A tap on a block arrives separately and knows which side was tapped, so wait a moment for it.
     system.runTimeout(() => {

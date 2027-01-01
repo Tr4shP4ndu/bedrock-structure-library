@@ -117,7 +117,7 @@ export async function tick(count = 1) {
 }
 
 const server = {
-  system, ItemStack, InputMode: { Touch: "Touch" }, InputButton: { Jump: "Jump", Sneak: "Sneak" }, ButtonState: { Pressed: "Pressed", Released: "Released" }, EasingType: { Linear: "Linear" }, EntitySwingSource: { Attack: "Attack", Mine: "Mine" }, InputPermissionCategory: { LateralMovement: 4, Jump: 6, Mount: 7 }, MolangVariableMap: class { setVector3(name, v) { this[name] = v; } setFloat(name, v) { this[name] = v; } }, BlockPermutation: Permutation, BlockTypes: { getAll: () => [] }, StructureSaveMode: { World: "World" }, GameMode: { Creative: "Creative", Survival: "Survival" },
+  system, ItemStack, InputMode: { Touch: "Touch", Gamepad: "Gamepad", KeyboardAndMouse: "KeyboardAndMouse" }, ItemLockMode: { slot: "slot" }, InputButton: { Jump: "Jump", Sneak: "Sneak" }, ButtonState: { Pressed: "Pressed", Released: "Released" }, EasingType: { Linear: "Linear" }, EntitySwingSource: { Attack: "Attack", Mine: "Mine" }, InputPermissionCategory: { LateralMovement: 4, Jump: 6, Mount: 7 }, MolangVariableMap: class { setVector3(name, v) { this[name] = v; } setFloat(name, v) { this[name] = v; } }, BlockPermutation: Permutation, BlockTypes: { getAll: () => [] }, StructureSaveMode: { World: "World" }, GameMode: { Creative: "Creative", Survival: "Survival" },
   world: {
     getDynamicProperty: (k) => saved.get(k),
     setDynamicProperty: (k, v) => (v === undefined ? saved.delete(k) : saved.set(k, v)),

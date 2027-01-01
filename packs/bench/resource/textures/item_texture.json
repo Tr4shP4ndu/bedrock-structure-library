@@ -13,6 +13,9 @@
     },
     "slib_camera": {
       "textures": "textures/slib/camera"
+    },
+    "slib_leave": {
+      "textures": "textures/slib/leave"
     }
   }
 }
