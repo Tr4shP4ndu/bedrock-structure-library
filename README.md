@@ -17,7 +17,7 @@ You need a Mac with Xcode and Node.js 22 or newer. The app needs iOS 18 or newer
 2. Put `DEVELOPMENT_TEAM = <your team ID>` in `app/Local.xcconfig`.
 3. Open `app/BuildLibrary.xcodeproj` and run it on your iPhone.
 
-After that, `npm run phone` is enough: it updates the app and the add-on inside it on the iPhone connected to your Mac.
+After that, `npm run phone` is enough: it updates the app and the add-on inside it on the iPhone connected to your Mac. This version also has **Everything in one** under **Add to Minecraft**, which puts your builds inside the bench for quick testing.
 
 Minecraft's textures are downloaded from Mojang's [bedrock-samples](https://github.com/Mojang/bedrock-samples) when first needed, and kept. They are not part of this repository. Without internet the first time, everything still works, in plain colors.
 

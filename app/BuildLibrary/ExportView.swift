@@ -31,6 +31,11 @@ struct ExportView: View {
     @State private var newName = ""
     @State private var isDeleting = false
     @State private var bench: URL?
+    #if DEVTOOLS
+    @AppStorage("allInOne") private var isAllInOne = false
+    #else
+    private let isAllInOne = false
+    #endif
     @State private var isMakingBench = false
     @State private var details: [URL: Detail] = [:]
     @State private var isMaking = false
@@ -98,6 +103,15 @@ struct ExportView: View {
                 } footer: {
                     Text("Turn on both the bench and this pack in your world. Making the same pack again replaces it in Minecraft, and you can use several packs together.")
                 }
+                #if DEVTOOLS
+                Section {
+                    Toggle("Everything in one", isOn: $isAllInOne)
+                } header: {
+                    Text("For testing")
+                } footer: {
+                    Text("Puts the builds chosen below inside the Structure Bench, so there is only one add-on. Turn off your builds packs in that world, or their builds show twice.")
+                }
+                #endif
                 ForEach(Dictionary(grouping: store.builds, by: \.folder).sorted { $0.key < $1.key }, id: \.key) { folder, builds in
                     Section(folder) {
                         ForEach(builds) { build in
@@ -114,6 +128,7 @@ struct ExportView: View {
                 }
             }
             .disabled(isMaking || isMakingBench)
+            .onChange(of: isAllInOne) { pack = nil }
             .safeAreaInset(edge: .bottom) { bottomBar }
             .navigationTitle("Add to Minecraft")
             .navigationBarTitleDisplayMode(.inline)
@@ -153,7 +168,7 @@ struct ExportView: View {
                 Button { Task { await make() } } label: {
                     HStack {
                         if isMaking { ProgressView() }
-                        Text(isMaking ? "Making the Pack…" : "Make \(packs[index].name) with \(chosen.count) \(chosen.count == 1 ? "Build" : "Builds")")
+                        Text(isMaking ? "Making the Pack…" : "Make \(isAllInOne ? "Bench" : packs[index].name) with \(chosen.count) \(chosen.count == 1 ? "Build" : "Builds")")
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -180,7 +195,9 @@ struct ExportView: View {
         defer { isMaking = false }
         let chosenPack = packs[index]
         do {
-            (pack, version) = try await write(chosen, to: chosenPack.name, as: .init(uuid: chosenPack.id.uuidString, title: chosenPack.name))
+            (pack, version) = isAllInOne
+                ? try await write(chosen, to: "Structure Bench")
+                : try await write(chosen, to: chosenPack.name, as: .init(uuid: chosenPack.id.uuidString, title: chosenPack.name))
         } catch { self.error = error.localizedDescription }
     }
 

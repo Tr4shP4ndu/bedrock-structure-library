@@ -21,7 +21,8 @@ if (!phone) {
   process.exit(1);
 }
 run("node", "app/engine/build.mjs");
-run("xcodebuild", "-quiet", "-project", "app/BuildLibrary.xcodeproj", "-scheme", "BuildLibrary", "-configuration", "Release", "-destination", `id=${phone.hardwareProperties.udid}`, "-derivedDataPath", "app/.build/phone", "-allowProvisioningUpdates", "build");
+// DEVTOOLS adds what is only for testing, such as everything in one pack.
+run("xcodebuild", "-quiet", "-project", "app/BuildLibrary.xcodeproj", "-scheme", "BuildLibrary", "-configuration", "Release", "-destination", `id=${phone.hardwareProperties.udid}`, "-derivedDataPath", "app/.build/phone", "-allowProvisioningUpdates", "SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEVTOOLS", "build");
 run("xcrun", "devicectl", "device", "install", "app", "--device", phone.identifier, "app/.build/phone/Build/Products/Release-iphoneos/BuildLibrary.app");
 try {
   run("xcrun", "devicectl", "device", "process", "launch", "--device", phone.identifier, APP);
