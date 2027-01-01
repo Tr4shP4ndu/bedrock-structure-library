@@ -23,12 +23,6 @@ function particle(dimension, id, at, vectors = {}) {
   });
 }
 
-/** An orb of light that flies from one place to another, and a spark where it lands. @param {Dimension} dimension @param {Vector3} from @param {Vector3} to */
-export function sendOrb(dimension, from, to) {
-  particle(dimension, "slib:orb", from, { to: { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z } });
-  particle(dimension, "slib:spark", to);
-}
-
 /** Picks up to `n` items, spread evenly. @template T @param {T[]} items @param {number} n */
 const some = (items, n) => (items.length <= n ? items : Array.from({ length: n }, (_, i) => items[Math.floor((i * items.length) / n)]));
 

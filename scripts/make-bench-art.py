@@ -256,13 +256,7 @@ save_icon("scanner", [
     "......KSSK......", "......KSSK......", "......KKKK......", "................",
 ], GLOW)
 
-# The little fella's own wand: the same, in the violet of its amethyst.
-save_icon("builder", [
-    "...........R..R.", "........RRRRR...", ".......RFFFFFR..", "......RFffffFFR.", "......RFfIIWfFR.", "......RFfIWWfFR.",
-    "......RFfWWWfFR.", "......RFFfffFFR.", ".......RFFFFFR..", "......KSRRRRR..R", ".....KSK........", "....KSK.........",
-    "...KSK..........", "..KSK...........", "..KK............", "................",
-], {**GLOW, "R": (226, 176, 255), "F": (112, 44, 214), "f": (146, 76, 246), "I": (222, 170, 255), "W": (252, 240, 255)})
-# Its egg: its face under the helmet, in the same glowing style.
+# The little fella's egg: its face under the helmet, in the same glowing style.
 save_icon("helper_egg", [
     "................", "......HHHH......", "....HHYYYYHH....", "...HYYYYYYYYH...", "...HYYYWWYYYH...", "..OOOOOIIOOOOO..",
     "..RWWWWWWWWWWR..", "..RWDDWWWWDDWR..", "..RWDDWWWWDDWR..", "..RWCCWWWWCCWR..", "..RWWWWWWWWWWR..", "..RPWWPWWPWWPR..",
@@ -364,9 +358,6 @@ turn = ["................", ".....KKKKKK.....", "....KYYYYYYK....", "...KYYYYYYY
         ".......KKKKYYKKK", ".......KYYYYYYYK", "........KYYYYYK.", ".........KYYYK..", "..........KYK...", "...........K....", "................", "................"]
 save_rgba("turn", rgba_grid(16, 16, lambda x, y: {"Y": (255, 208, 40, 255), "K": (70, 46, 0, 255), ".": (0, 0, 0, 0)}[turn[y][x]]))
 
-# A block that a line will get: a see-through square with a bright edge.
-save_rgba("ghost", rgba_grid(16, 16, lambda x, y: (255, 255, 255, 235 if min(x, y, 15 - x, 15 - y) < 1 else 120 if min(x, y, 15 - x, 15 - y) < 2 else 60)))
-
 # ---- The little workers: see PARTS in scripts/lib/crew.mjs for where things are ----
 worker = [[(0, 0, 0, 0)] * 64 for _ in range(32)]
 def paint(x0, y0, w, h, at):
@@ -391,15 +382,6 @@ paint(48, 0, 16, 16, lambda x, y: (240, 252, 255, 255) if y > 9 or x > 11 else (
 paint(16, 8, 8, 8, lambda x, y: (220, 244, 255, 70) if (x - 3.5) ** 2 + (y - 3.5) ** 2 < 16 else (0, 0, 0, 0))
 paint(32, 8, 16, 16, lambda x, y: (150, 215, 255, 200) if min(x, y, 15 - x, 15 - y) < 1 else (50, 130, 255, 80))  # the wand's glow
 paint(28, 12, 4, 4, lambda x, y: (70, 150, 214, 255))  # boots
-# The little fella's cushion: violet with gold edges and a button. Its top, then its side and its tassels.
-def cushion(x, y):
-    edge, far = min(x, y, 15 - x, 15 - y), max(abs(x - 7.5), abs(y - 7.5))
-    if edge == 0: return (246, 200, 74, 255)
-    if far < 1: return (255, 224, 120, 255)
-    return (*shade((158, 88, 226), 16 if x + y < 12 else -10 if abs(x - y) < 2 or abs(x + y - 15) < 2 else 0), 255)
-paint(0, 16, 16, 16, cushion)
-paint(16, 16, 16, 4, lambda x, y: (246, 200, 74, 255) if y == 2 else (*shade((138, 70, 206), 10 if y < 2 else -14), 255))
-paint(48, 16, 4, 4, lambda x, y: (255, 214, 92, 255) if (x + y) % 2 else (230, 176, 50, 255))
 save_rgba("worker", worker)
 
 

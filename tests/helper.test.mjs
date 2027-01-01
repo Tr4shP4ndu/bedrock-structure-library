@@ -6,7 +6,7 @@ import { helperResourceFiles } from "../scripts/lib/helper.mjs";
 const { HELPER, helpersVisit, onBuilt, setHelpersVisit, startHelpers } = await import("../packs/bench/behavior/scripts/helpers.js");
 startHelpers();
 
-let player, bench, inventory;
+let player, bench;
 const helpers = () => mc.dimension.getEntities({ type: HELPER });
 const tap = async (helper) => {
   for (const f of mc.events.playerInteractWithEntity) f({ player, target: helper });
@@ -18,10 +18,8 @@ beforeEach(() => {
   mc.saved.clear(); mc.blocks.clear(); mc.messages.length = 0;
   mc.entities.forEach((e) => (e.isValid = false));
   const links = {};
-  inventory = new mc.Container([undefined, undefined]);
   player = { id: "me", typeId: "minecraft:player", isValid: true, isSneaking: false, dimension: mc.dimension, mode: "Survival", getGameMode: () => player.mode,
-    getDynamicProperty: (k) => links[k], setDynamicProperty: (k, v) => { links[k] = v; }, sendMessage: (t) => mc.messages.push(t),
-    getComponent: () => ({ container: inventory }), playSound() {}, onScreenDisplay: { setActionBar() {} } };
+    getDynamicProperty: (k) => links[k], setDynamicProperty: (k, v) => { links[k] = v; }, sendMessage: (t) => mc.messages.push(t) };
   mc.players.splice(0, Infinity, player);
   mc.setBlock({ x: 0, y: 64, z: 0 }, "slib:bench", {});
   bench = mc.getBlock(0, 64, 0);
@@ -63,13 +61,6 @@ test("a visitor leaves after five minutes, unless it is tamed", async () => {
   await tap(helper);
   assert.equal(helper.getDynamicProperty("owner"), "me");
   assert.match(mc.messages.at(-1), /You have a little fella/);
-  assert.equal(inventory.total("slib:builder"), 1, "it gives its wand");
-  inventory.items.fill(undefined);
-  player.isSneaking = true;
-  const event = { player, target: helper, cancel: false };
-  for (const f of mc.events.beforeTouch) f(event);
-  assert.ok(event.cancel, "sneaking doesn't make it sit");
-  assert.equal(inventory.total("slib:builder"), 1, "and gives another");
   const count = mc.messages.length;
   await tap(helper);
   assert.equal(mc.messages.length, count, "only said once");
@@ -114,24 +105,53 @@ test("only its owner can let one go, by sneaking and hitting it in Creative", ()
 
 test("its moves use joints that its models have", () => {
   const read = (name) => JSON.parse(new TextDecoder().decode(helperResourceFiles()[name]));
-  const [body, glow] = read("models/entity/slib_helper.geo.json")["minecraft:geometry"].map((m) => m.bones.map(({ name }) => name));
+  const [body, glow, cushion] = read("models/entity/slib_helper.geo.json")["minecraft:geometry"].map((m) => m.bones.map(({ name }) => name));
   assert.deepEqual(body, glow);
-  for (const name of Object.keys(read("animations/slib_helper.animation.json").animations["animation.slib.helper"].bones)) assert.ok(body.includes(name), name);
+  for (const name of Object.keys(read("animations/slib_helper.animation.json").animations["animation.slib.helper"].bones)) assert.ok(body.includes(name) || cushion.includes(name), name);
 });
 
-test("it faces forward again after cheering", () => {
-  const files = helperResourceFiles();
-  const { scripts } = JSON.parse(new TextDecoder().decode(files["entity/slib_helper.entity.json"]))["minecraft:client_entity"].description;
-  const math = { min: Math.min, max: Math.max, mod: (a, b) => a % b, lerp: (a, b, t) => a + (b - a) * t, clamp: (x, a, b) => Math.min(b, Math.max(a, x)) };
+/** Runs what the game works out every frame. */
+function think() {
+  const { scripts } = JSON.parse(new TextDecoder().decode(helperResourceFiles()["entity/slib_helper.entity.json"]))["minecraft:client_entity"].description;
+  const turn = (f) => (a) => f((a * Math.PI) / 180);
+  const math = { min: Math.min, max: Math.max, exp: Math.exp, sin: turn(Math.sin), cos: turn(Math.cos), mod: (a, b) => a % b, lerp: (a, b, t) => a + (b - a) * t, clamp: (x, a, b) => Math.min(b, Math.max(a, x)),
+    random_integer: (a, b) => a + Math.floor(Math.random() * (b - a + 1)) };
   const v = {}, q = { delta_time: 0.05, modified_move_speed: 0, is_sitting: 0, property: () => q.cheers };
   const run = (lines) => new Function("v", "q", "math", lines.join("\n"))(v, q, math);
   run(scripts.initialize);
+  return { v, q, pass: (ticks) => { for (let i = 0; i < ticks; i++) run(scripts.pre_animation); } };
+}
+
+test("it faces forward again after cheering", () => {
+  const { v, q, pass } = think();
   for (const ticks of [7, 20]) {
     q.cheers = true;
-    for (let i = 0; i < ticks; i++) run(scripts.pre_animation);
+    pass(ticks);
     assert.ok(v.party > 20);
     q.cheers = false;
-    for (let i = 0; i < 60; i++) run(scripts.pre_animation);
+    pass(60);
     assert.ok(Math.min(v.party, 360 - v.party) < 0.1, String(v.party));
   }
+});
+
+test("the cushion pops up when it sits down and goes away when it gets up, with a random trick", () => {
+  const { v, q, pass } = think();
+  pass(40);
+  assert.equal(v.pop, 0);
+  const tricks = [new Set(), new Set()];
+  for (let i = 0; i < 200; i++) {
+    q.is_sitting = true;
+    pass(1);
+    tricks[0].add(v.trick);
+    pass(4);
+    assert.ok(v.pop > 0.9 && v.sit < 0.1, "the cushion is there before it sits");
+    pass(60);
+    assert.ok(Math.abs(v.pop - 1) < 0.01 && v.sit > 0.95 && v.turned === 360);
+    q.is_sitting = false;
+    pass(1);
+    tricks[1].add(v.trick);
+    pass(60);
+    assert.ok(v.pop === 0 && v.sit < 0.05 && v.cheer < 0.05 && v.turned === 360);
+  }
+  assert.deepEqual(tricks.map((t) => [...t].sort()), [[0, 1, 2, 3], [0, 1, 2, 3, 4]]);
 });
