@@ -3,7 +3,7 @@
 An iPhone app that copies builds out of your Minecraft Bedrock worlds and turns them into packs, right on the phone. You can then see a build as a hologram in survival, and even have it built for you.
 
 1. Export a world from Minecraft and open it in the app.
-2. Choose a build on the map, trim it in 3D and save it. The map can also show the world in 3D, at the same place.
+2. Choose a build on the map, trim it in 3D and save it. The map can also show the world in 3D, at the same place. **Places** lists everything you built, however far apart.
 3. Tap **Add to Minecraft**. Get the **Structure Bench** once, and make a small **builds pack** whenever you have something new. Turn on both in your world. The bench shows holograms, keeps materials, checks for mistakes and can build for you. It contains a behavior pack, so it **turns off achievements** in worlds that use it.
 
 Making a builds pack again replaces that pack in Minecraft. You can have several, such as Farms and Castle, and use them together.

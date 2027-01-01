@@ -88,7 +88,7 @@ public final class World: Sendable {
     public let name: String
     /// Where the player last was, or the world's spawn point.
     public let start: (x: Int, z: Int, dimension: WorldDimension)
-    private let db: LevelDB
+    let db: LevelDB
 
     /// Unpacks an exported world into `folder`, which must be empty, and opens it.
     public static func open(archive: URL, unpackingInto folder: URL) throws -> World {

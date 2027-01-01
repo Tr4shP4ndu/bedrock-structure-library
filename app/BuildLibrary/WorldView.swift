@@ -45,6 +45,7 @@ struct MapView: View {
     @State private var goToZ = ""
     @State private var editing: EditorInput?
     @State private var is3D = false
+    @State private var isChoosingPlace = false
     @State private var camera = TerrainCamera()
     @AppStorage("viewDistance") private var distance = ViewDistance.medium
 
@@ -56,6 +57,8 @@ struct MapView: View {
             else { flat }
         }
         .overlay(alignment: .topLeading) { if box == nil { modePicker } }
+        .overlay(alignment: .topTrailing) { if box == nil, !is3D { placesButton } }
+        .overlay(alignment: .bottom) { if box == nil, model.isLost(in: size) { lostButton } }
         .clipped()
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0; load() }
         .onChange(of: model.center) { load() }
@@ -73,6 +76,7 @@ struct MapView: View {
                 if is3D {
                     Picker("View Distance", selection: $distance) { ForEach(ViewDistance.allCases, id: \.self) { Text($0.title) } }.pickerStyle(.menu)
                 }
+                Button("Places", systemImage: "mappin.and.ellipse") { isChoosingPlace = true }
                 Button("Go to Coordinates", systemImage: "location") { isGoingTo = true }
                 Button("Go to Player", systemImage: "figure.stand") {
                     model.dimension = model.world.start.dimension
@@ -80,6 +84,12 @@ struct MapView: View {
                 }
                 Divider()
                 Button("Delete World from App", systemImage: "trash", role: .destructive, action: onDelete)
+            }
+        }
+        .onChange(of: model.places?.count) { load() }
+        .sheet(isPresented: $isChoosingPlace) {
+            PlacesView(model: model) { place in
+                if let place { model.go(to: place, in: size) } else { is3D = false; model.showEverything(in: size) }
             }
         }
         .alert("Go to Coordinates", isPresented: $isGoingTo) {
@@ -103,17 +113,30 @@ struct MapView: View {
     private var flat: some View {
         ZStack {
             Canvas { context, size in
-                for key in model.visibleTiles(in: size) {
-                    guard let tile = model.tiles[key], let image = tile else { continue }
-                    let a = model.point(x: Double(key.x * 128), z: Double(key.z * 128), in: size)
-                    let side = 128 * model.scale
+                @MainActor func draw(_ image: Image, _ key: TileKey, blocks: Int) {
+                    let a = model.point(x: Double(key.x * blocks), z: Double(key.z * blocks), in: size), side = Double(blocks) * model.scale
+                    guard a.x < size.width, a.y < size.height, a.x + side > 0, a.y + side > 0 else { return }
                     // A hair larger, so no seams show between tiles.
                     context.draw(image, in: CGRect(x: a.x, y: a.y, width: side + 0.5, height: side + 0.5))
+                }
+                for (key, image) in model.overview { draw(image, key, blocks: MapModel.overviewBlocks) }
+                // The other kind of tile stands in until the right one is there.
+                let isFar = model.scale < MapModel.farScale
+                for (key, tile) in model.tiles where key.isFar != isFar { if let tile { draw(tile, key, blocks: key.blocks) } }
+                for (key, tile) in model.tiles where key.isFar == isFar { if let tile { draw(tile, key, blocks: key.blocks) } }
+                for dot in model.dots(in: size) {
+                    let circle = Path(ellipseIn: CGRect(x: dot.point.x - 6, y: dot.point.y - 6, width: 12, height: 12))
+                    context.fill(circle, with: .color(.cyan))
+                    context.stroke(circle, with: .color(.white), lineWidth: 2)
                 }
             }
             .background(Color(white: 0.1))
             .contentShape(.rect)
             .gesture(pan)
+            .onTapGesture { spot in
+                let near = model.dots(in: size).map { ($0.place, hypot($0.point.x - spot.x, $0.point.y - spot.y)) }.min { $0.1 < $1.1 }
+                if let near, near.1 < 30 { model.go(to: near.0, in: size) }
+            }
             .accessibilityElement()
             .accessibilityLabel("Map")
             if let box { selection(box) }
@@ -130,6 +153,22 @@ struct MapView: View {
         .pickerStyle(.segmented)
         .frame(width: 110)
         .background(.regularMaterial, in: .capsule)
+        .padding(12)
+    }
+
+    private var placesButton: some View {
+        Button { isChoosingPlace = true } label: {
+            Image(systemName: "mappin.and.ellipse").font(.title3).frame(width: 44, height: 44).background(.regularMaterial, in: .circle)
+        }
+        .accessibilityLabel("Places")
+        .padding(12)
+    }
+
+    private var lostButton: some View {
+        Button { model.goToClosest() } label: {
+            Label("Nothing here. Go to the closest place", systemImage: "location.viewfinder").font(.footnote.bold())
+                .padding(.horizontal, 14).padding(.vertical, 10).background(.regularMaterial, in: .capsule)
+        }
         .padding(12)
     }
 
@@ -188,7 +227,7 @@ struct MapView: View {
                 let start = zoomStart ?? (model.scale, model.center)
                 zoomStart = start
                 panStart = nil
-                let scale = min(max(start.scale * value.magnification, 0.25), 24)
+                let scale = min(max(start.scale * value.magnification, model.smallestScale(in: size)), 24)
                 // Keeps the block between the fingers where it is.
                 let dx = value.startLocation.x - size.width / 2, dy = value.startLocation.y - size.height / 2
                 model.scale = scale

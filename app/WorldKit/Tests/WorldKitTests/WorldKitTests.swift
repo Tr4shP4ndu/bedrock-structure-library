@@ -254,3 +254,31 @@ func terrainMatchesTheMap() throws {
     print("TERRAIN", tiles, "tiles", quads / max(tiles, 1), "faces each", Date.now.timeIntervalSince(begin), "s with checks, slowest", slowest, "detail", detail / Double(max(tiles, 1)), "s and", detailQuads / max(tiles, 1), "faces each,", kinds.count, "kinds")
     #expect(tiles > 0)
 }
+
+@Test func groupsChunksIntoPlaces() {
+    var index = WorldIndex()
+    // Two builds close together, one far away in the other direction, and empty chunks everywhere between.
+    for x in -40...40 { index.chunks[.overworld, default: [:]][ChunkPosition(x: x, z: 0)] = false }
+    for chunk in [(10, 0), (11, 0), (13, 1), (-31, 0)] { index.chunks[.overworld]![ChunkPosition(x: chunk.0, z: chunk.1)] = true }
+    let places = index.places(in: .overworld)
+    #expect(places.map(\.chunks.count) == [3, 1])
+    #expect(places[0].min == (160, 0) && places[0].max == (223, 31) && places[0].width == 64)
+    #expect(places[0].center == ChunkPosition(x: 11, z: 0))
+    #expect(places[1].min == (-496, 0) && places[1].center == ChunkPosition(x: -31, z: 0))
+    #expect(places[1].closest(x: -488, z: 8).distance == 0)
+    #expect(index.places(in: .nether).isEmpty)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["TEST_WORLD_FOLDER"] != nil))
+func indexFindsTheSameChunksAsTheMap() throws {
+    let world = try World(folder: URL(filePath: ProcessInfo.processInfo.environment["TEST_WORLD_FOLDER"]!)), start = Date.now
+    let index = try world.index(), chunks = index.chunks[.overworld] ?? [:]
+    print("INDEX", chunks.count, "chunks", chunks.values.count { $0 }, "with blocks,", index.places(in: .overworld).count, "places", Date.now.timeIntervalSince(start), "s")
+    for z in -40..<40 {
+        for x in -40..<40 {
+            let chunk = ChunkPosition(x: x, z: z), surface = try world.surface(chunk, .overworld)
+            #expect((surface != nil) == (chunks[chunk] != nil) || surface == nil)
+            #expect((surface?.names.contains { $0 != nil } ?? false) == (chunks[chunk] ?? false))
+        }
+    }
+}

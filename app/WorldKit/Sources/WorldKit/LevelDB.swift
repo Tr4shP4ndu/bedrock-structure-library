@@ -180,6 +180,37 @@ final class LevelDB: @unchecked Sendable { // Everything but the thread-safe cac
         return found.compactMapValues(\.value)
     }
 
+    /// Goes through every entry on several threads, in groups: its key, when it was written, and its size (0 if it was deleted).
+    func scan(_ body: @Sendable ([(key: Data, sequence: UInt64, size: Int)]) throws -> Void) throws {
+        let blocks = tables.flatMap { table in table.index.indices.map { (table, $0) } }
+        let failure = Failure()
+        DispatchQueue.concurrentPerform(iterations: blocks.count) { i in
+            if failure.error != nil { return }
+            autoreleasepool {
+                do {
+                    let (table, n) = blocks[i]
+                    var found: [(Data, UInt64, Int)] = []
+                    // Not kept, or this would push out everything that is in use.
+                    try Table.forEach(in: Table.readBlock(table.file, table.index[n].offset, table.index[n].size)) { key, value in
+                        var tail = ByteReader(key.suffix(8))
+                        let tag = try tail.integer(UInt64.self)
+                        found.append((key.dropLast(8), tag >> 8, tag & 255 == 1 ? value.count : 0))
+                        return true
+                    }
+                    try body(found)
+                } catch { failure.error = error }
+            }
+        }
+        if let error = failure.error { throw error }
+        try body(recent.map { ($0.key, $0.value.sequence, $0.value.value?.count ?? 0) })
+    }
+
+    private final class Failure: @unchecked Sendable {
+        private let lock = NSLock()
+        private var first: (any Error)?
+        var error: (any Error)? { get { lock.withLock { first } } set { lock.withLock { first = first ?? newValue } } }
+    }
+
     func value(_ key: String) throws -> Data? { try entries(prefix: Data(key.utf8))[Data(key.utf8)] }
 
     private func block(_ table: Table, _ i: Int) throws -> Data {
