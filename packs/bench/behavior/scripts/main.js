@@ -1,5 +1,6 @@
 import { system, world } from "@minecraft/server";
 import { boardPartAt } from "./board.js";
+import { startBuilders } from "./builder.js";
 import { isBuilding, prettyName, startBuilding, stopBuilding } from "./build.js";
 import { buildsForFree, countInventory, emptyStore, feedNeeded, feedSlot, giveTools, putToolsAway, readStore, usableItem } from "./items.js";
 import { SLOTS_PER_BOX, setPlain, short, showBook, showBox, showForm, usesPlain } from "./forms.js";
@@ -723,3 +724,4 @@ world.beforeEvents.playerInteractWithBlock.subscribe((event) => {
 startWands();
 startScanners();
 startHelpers();
+startBuilders();

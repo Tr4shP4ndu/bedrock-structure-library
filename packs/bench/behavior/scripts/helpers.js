@@ -1,5 +1,6 @@
 // The little fellas: workers that come to look at a finished build, and can be tamed. How they fly, follow and sit is in entities/helper.json.
 import { GameMode, system, world } from "@minecraft/server";
+import { giveOnce } from "./items.js";
 
 /** @import { Block, Dimension, Entity, Player, Vector3 } from "@minecraft/server" */
 
@@ -43,13 +44,16 @@ function puff(dimension, particle, at, sound) {
   }
 }
 
+/** When each player last asked for the wand, because holding a finger down repeats it. @type {Map<string, number>} */
+const asked = new Map();
 /** @type {Map<string, number>} helper ID to the tick at which it stops cheering */
 const cheering = new Map();
 
 /** @param {Entity} helper */
-function cheer(helper) {
+export function cheer(helper) {
   cheering.set(helper.id, system.currentTick + CHEER_TICKS);
   helper.setProperty("slib:cheer", true);
+  puff(helper.dimension, "slib:spark", helper.location, "mob.slib_helper.happy");
   system.runTimeout(() => {
     if (system.currentTick < (cheering.get(helper.id) ?? 0)) return; // it was cheered up again
     cheering.delete(helper.id);
@@ -57,9 +61,23 @@ function cheer(helper) {
   }, CHEER_TICKS);
 }
 
+/** Whether it waves its wand, while a line is being built. @param {Entity} helper @param {boolean} isBusy */
+export const work = (helper, isBusy) => helper.setProperty("slib:work", isBusy);
+
+/** The player's own little fella, if one is close. @param {Player} player @param {number} range */
+export const petNear = (player, range) =>
+  player.dimension.getEntities({ type: HELPER }).find((helper) => helper.getDynamicProperty("owner") === player.id && distance(helper.location, player.location) <= range);
+
+/** @param {Player} player */
+function giveWand(player) {
+  const isGiven = giveOnce(player, "slib:builder");
+  player.onScreenDisplay.setActionBar(isGiven ? "§dYour little fella gave you its Builder's Wand" : "§eYou already have the Builder's Wand");
+  if (isGiven) player.playSound("random.pop");
+}
+
 /** @param {Entity} helper */
 function sendAway(helper) {
-  puff(helper.dimension, "slib:burst", helper.location, "mob.allay.item_taken");
+  puff(helper.dimension, "slib:burst", helper.location, "mob.slib_helper.bye");
   helper.remove();
 }
 
@@ -88,7 +106,7 @@ export function onBuilt(player, bench, placed) {
   helper.setDynamicProperty("timeLeft", STAYS_FOR);
   helper.triggerEvent("slib:visit");
   player.setDynamicProperty("slib:metHelper", true);
-  puff(bench.dimension, "slib:burst", at, "mob.allay.item_given");
+  puff(bench.dimension, "slib:burst", at, "random.pop");
   cheer(helper);
   player.sendMessage("§dA little fella came to look at your build!§r Give it an §dAmethyst Shard§r within five minutes and it stays with you.");
 }
@@ -97,6 +115,7 @@ export function onBuilt(player, bench, placed) {
 function passTime() {
   for (const helper of loadedHelpers()) {
     if (helper.getProperty("slib:cheer") && !cheering.has(helper.id)) helper.setProperty("slib:cheer", false); // the game was closed while it cheered
+    if (helper.getProperty("slib:work") && system.currentTick < CHECK_EVERY * 20 + 1) work(helper, false); // likewise
     const left = timeLeft(helper);
     if (left === undefined) continue;
     if (helper.getComponent("minecraft:is_tamed")) helper.setDynamicProperty("timeLeft", undefined);
@@ -112,7 +131,8 @@ function onTouched(player, helper) {
   helper.setDynamicProperty("timeLeft", undefined);
   puff(helper.dimension, "slib:burst", helper.location, "random.levelup");
   cheer(helper);
-  player.sendMessage("§aYou have a little fella!§r It follows you. Tap it to let it wait, and tap again to go on. A Name Tag gives it a name.");
+  player.sendMessage("§aYou have a little fella!§r It follows you. Tap it to let it wait, and tap again to go on. A Name Tag gives it a name.\nIt also gave you its §dBuilder's Wand§r, for lines of blocks. Sneak and tap it if you ever need another.");
+  giveWand(player);
 }
 
 /** Nothing hurts them, so this is how to let one go. @param {Player} player @param {Entity} helper */
@@ -126,6 +146,15 @@ export function startHelpers() {
   world.afterEvents.playerInteractWithEntity.subscribe(({ player, target }) => {
     // A moment later, when the game has changed it into a pet.
     if (target.isValid && target.typeId === HELPER) system.runTimeout(() => onTouched(player, target), 2);
+  });
+  // Sneaking asks for the wand, instead of letting it sit or stand up.
+  world.beforeEvents.playerInteractWithEntity.subscribe((event) => {
+    const { player, target } = event;
+    if (!player.isSneaking || target.typeId !== HELPER || target.getDynamicProperty("owner") !== player.id) return;
+    event.cancel = true;
+    if (system.currentTick - (asked.get(player.id) ?? -100) < 10) return;
+    asked.set(player.id, system.currentTick);
+    system.run(() => player.isValid && giveWand(player));
   });
   world.afterEvents.entityHitEntity.subscribe(({ damagingEntity, hitEntity }) => {
     if (hitEntity.isValid && hitEntity.typeId === HELPER && damagingEntity.typeId === "minecraft:player") onHit(/** @type {Player} */ (damagingEntity), hitEntity);

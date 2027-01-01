@@ -1,0 +1,83 @@
+{
+  "format_version": "1.20.20",
+  "sound_definitions": {
+    "mob.slib_helper.idle": {
+      "category": "neutral",
+      "min_distance": 2.0,
+      "max_distance": 16.0,
+      "sounds": [
+        {
+          "name": "sounds/slib/idle1",
+          "volume": 0.45
+        },
+        {
+          "name": "sounds/slib/idle2",
+          "volume": 0.45
+        },
+        {
+          "name": "sounds/slib/idle3",
+          "volume": 0.45
+        },
+        {
+          "name": "sounds/slib/idle4",
+          "volume": 0.45
+        }
+      ]
+    },
+    "mob.slib_helper.sit": {
+      "category": "neutral",
+      "min_distance": 2.0,
+      "max_distance": 16.0,
+      "sounds": [
+        {
+          "name": "sounds/slib/sit",
+          "volume": 0.6
+        }
+      ]
+    },
+    "mob.slib_helper.stand": {
+      "category": "neutral",
+      "min_distance": 2.0,
+      "max_distance": 16.0,
+      "sounds": [
+        {
+          "name": "sounds/slib/stand",
+          "volume": 0.6
+        }
+      ]
+    },
+    "mob.slib_helper.happy": {
+      "category": "neutral",
+      "min_distance": 2.0,
+      "max_distance": 16.0,
+      "sounds": [
+        {
+          "name": "sounds/slib/happy",
+          "volume": 0.6
+        }
+      ]
+    },
+    "mob.slib_helper.bye": {
+      "category": "neutral",
+      "min_distance": 2.0,
+      "max_distance": 16.0,
+      "sounds": [
+        {
+          "name": "sounds/slib/bye",
+          "volume": 0.6
+        }
+      ]
+    },
+    "mob.slib_helper.work": {
+      "category": "neutral",
+      "min_distance": 2.0,
+      "max_distance": 16.0,
+      "sounds": [
+        {
+          "name": "sounds/slib/work",
+          "volume": 0.35
+        }
+      ]
+    }
+  }
+}

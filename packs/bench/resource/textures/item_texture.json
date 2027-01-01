@@ -7,6 +7,12 @@
     },
     "slib_scanner": {
       "textures": "textures/slib/scanner"
+    },
+    "slib_helper_egg": {
+      "textures": "textures/slib/helper_egg"
+    },
+    "slib_builder": {
+      "textures": "textures/slib/builder"
     }
   }
 }

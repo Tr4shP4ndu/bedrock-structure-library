@@ -6,7 +6,7 @@ import { helperResourceFiles } from "../scripts/lib/helper.mjs";
 const { HELPER, helpersVisit, onBuilt, setHelpersVisit, startHelpers } = await import("../packs/bench/behavior/scripts/helpers.js");
 startHelpers();
 
-let player, bench;
+let player, bench, inventory;
 const helpers = () => mc.dimension.getEntities({ type: HELPER });
 const tap = async (helper) => {
   for (const f of mc.events.playerInteractWithEntity) f({ player, target: helper });
@@ -18,8 +18,10 @@ beforeEach(() => {
   mc.saved.clear(); mc.blocks.clear(); mc.messages.length = 0;
   mc.entities.forEach((e) => (e.isValid = false));
   const links = {};
+  inventory = new mc.Container([undefined, undefined]);
   player = { id: "me", typeId: "minecraft:player", isValid: true, isSneaking: false, dimension: mc.dimension, mode: "Survival", getGameMode: () => player.mode,
-    getDynamicProperty: (k) => links[k], setDynamicProperty: (k, v) => { links[k] = v; }, sendMessage: (t) => mc.messages.push(t) };
+    getDynamicProperty: (k) => links[k], setDynamicProperty: (k, v) => { links[k] = v; }, sendMessage: (t) => mc.messages.push(t),
+    getComponent: () => ({ container: inventory }), playSound() {}, onScreenDisplay: { setActionBar() {} } };
   mc.players.splice(0, Infinity, player);
   mc.setBlock({ x: 0, y: 64, z: 0 }, "slib:bench", {});
   bench = mc.getBlock(0, 64, 0);
@@ -61,6 +63,13 @@ test("a visitor leaves after five minutes, unless it is tamed", async () => {
   await tap(helper);
   assert.equal(helper.getDynamicProperty("owner"), "me");
   assert.match(mc.messages.at(-1), /You have a little fella/);
+  assert.equal(inventory.total("slib:builder"), 1, "it gives its wand");
+  inventory.items.fill(undefined);
+  player.isSneaking = true;
+  const event = { player, target: helper, cancel: false };
+  for (const f of mc.events.beforeTouch) f(event);
+  assert.ok(event.cancel, "sneaking doesn't make it sit");
+  assert.equal(inventory.total("slib:builder"), 1, "and gives another");
   const count = mc.messages.length;
   await tap(helper);
   assert.equal(mc.messages.length, count, "only said once");

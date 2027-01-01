@@ -88,7 +88,7 @@ export function addStructure(id, size, cells) {
 }
 
 export const players = [];
-export const events = { itemUse: [], playerInteractWithBlock: [], playerInteractWithEntity: [], entityHitEntity: [] };
+export const events = { itemUse: [], playerInteractWithBlock: [], playerInteractWithEntity: [], entityHitEntity: [], beforeTouch: [] };
 const system = {
   currentTick: 0,
   run: (f) => void f(),
@@ -126,7 +126,7 @@ const server = {
         worldStructures.set(id, { from, to, options });
       },
     }, afterEvents: { playerInteractWithEntity: { subscribe: (f) => events.playerInteractWithEntity.push(f) }, entityHitEntity: { subscribe: (f) => events.entityHitEntity.push(f) }, entityLoad: { subscribe() {} }, playerLeave: { subscribe() {} }, itemUse: { subscribe: (f) => events.itemUse.push(f) } },
-    beforeEvents: { playerInteractWithBlock: { subscribe: (f) => events.playerInteractWithBlock.push(f) } },
+    beforeEvents: { playerInteractWithBlock: { subscribe: (f) => events.playerInteractWithBlock.push(f) }, playerInteractWithEntity: { subscribe: (f) => events.beforeTouch.push(f) } },
     getAllPlayers: () => players },
 };
 class ActionFormData {
