@@ -588,7 +588,7 @@ test("building puts on a show, and big builds stay quick", async () => {
   assert.match(last(), /Build finished: 4000 placed/);
   assert.equal(placed("bricks"), 4000);
   const count = (id) => mc.particles.filter((p) => p.id === id).length;
-  assert.equal(count("slib:burst"), 5);
+  assert.equal(count("slib:burst"), 6, "five for the build, and one for the little fella that comes to look");
   assert.ok(count("slib:orb") > 100 && count("slib:orb") <= 81 * 3, String(count("slib:orb")));
   assert.ok(count("slib:spark") <= 81 * 8);
   const orb = mc.particles.find((p) => p.id === "slib:orb");

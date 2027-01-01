@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+import * as mc from "./fake-minecraft.mjs";
+import { helperResourceFiles } from "../scripts/lib/helper.mjs";
+
+const { HELPER, helpersVisit, onBuilt, setHelpersVisit, startHelpers } = await import("../packs/bench/behavior/scripts/helpers.js");
+startHelpers();
+
+let player, bench;
+const helpers = () => mc.dimension.getEntities({ type: HELPER });
+const tap = async (helper) => {
+  for (const f of mc.events.playerInteractWithEntity) f({ player, target: helper });
+  await mc.tick(3);
+};
+const random = Math.random;
+beforeEach(() => {
+  Math.random = random;
+  mc.saved.clear(); mc.blocks.clear(); mc.messages.length = 0;
+  mc.entities.forEach((e) => (e.isValid = false));
+  const links = {};
+  player = { id: "me", typeId: "minecraft:player", isValid: true, isSneaking: false, dimension: mc.dimension, mode: "Survival", getGameMode: () => player.mode,
+    getDynamicProperty: (k) => links[k], setDynamicProperty: (k, v) => { links[k] = v; }, sendMessage: (t) => mc.messages.push(t) };
+  mc.players.splice(0, Infinity, player);
+  mc.setBlock({ x: 0, y: 64, z: 0 }, "slib:bench", {});
+  bench = mc.getBlock(0, 64, 0);
+});
+
+test("the first large build always brings a little fella, and later ones sometimes", () => {
+  onBuilt(player, bench, 29);
+  onBuilt(player, bench, 0);
+  assert.equal(helpers().length, 0);
+  Math.random = () => 0.99;
+  onBuilt(player, bench, 30);
+  assert.equal(helpers().length, 1);
+  assert.match(mc.messages.at(-1), /Amethyst Shard/);
+  Math.random = () => 0;
+  onBuilt(player, bench, 500);
+  assert.equal(helpers().length, 1, "one visitor at a time");
+  helpers()[0].remove();
+  Math.random = () => 0.3;
+  onBuilt(player, bench, 500);
+  assert.equal(helpers().length, 0);
+  Math.random = () => 0.2;
+  onBuilt(player, bench, 500);
+  assert.equal(helpers().length, 1);
+});
+
+test("a visitor leaves after five minutes, unless it is tamed", async () => {
+  onBuilt(player, bench, 30);
+  await mc.tick(295 * 20);
+  assert.equal(helpers().length, 1);
+  await mc.tick(10 * 20);
+  assert.equal(helpers().length, 0);
+
+  Math.random = () => 0;
+  onBuilt(player, bench, 30);
+  const [helper] = helpers();
+  await tap(helper);
+  assert.equal(helper.getDynamicProperty("owner"), undefined, "a tap without a shard does nothing");
+  helper.isTamed = true;
+  await tap(helper);
+  assert.equal(helper.getDynamicProperty("owner"), "me");
+  assert.match(mc.messages.at(-1), /You have a little fella/);
+  const count = mc.messages.length;
+  await tap(helper);
+  assert.equal(mc.messages.length, count, "only said once");
+  await mc.tick(600 * 20);
+  assert.equal(helpers().length, 1);
+});
+
+test("visits can be turned off, which leaves pets alone", () => {
+  onBuilt(player, bench, 30);
+  const pet = mc.dimension.spawnEntity(HELPER, { x: 1, y: 64, z: 1 });
+  setHelpersVisit(false);
+  assert.deepEqual(helpers(), [pet]);
+  Math.random = () => 0;
+  onBuilt(player, bench, 30);
+  assert.equal(helpers().length, 1);
+  setHelpersVisit(true);
+  assert.equal(helpersVisit(), true);
+});
+
+test("pets nearby cheer for a while when a build is done", async () => {
+  const near = mc.dimension.spawnEntity(HELPER, { x: 5, y: 64, z: 1 }), far = mc.dimension.spawnEntity(HELPER, { x: 90, y: 64, z: 1 });
+  onBuilt(player, bench, 3);
+  assert.equal(near.getProperty("slib:cheer"), true);
+  assert.ok(!far.getProperty("slib:cheer"));
+  await mc.tick(85);
+  assert.equal(near.getProperty("slib:cheer"), false);
+});
+
+test("only its owner can let one go, by sneaking and hitting it in Creative", () => {
+  const pet = mc.dimension.spawnEntity(HELPER, { x: 1, y: 64, z: 1 });
+  pet.setDynamicProperty("owner", "me");
+  const hit = (who) => mc.events.entityHitEntity.forEach((f) => f({ damagingEntity: who, hitEntity: pet }));
+  hit(player);
+  player.isSneaking = true;
+  hit(player);
+  player.mode = "Creative";
+  hit({ ...player, id: "friend" });
+  assert.equal(pet.isValid, true);
+  hit(player);
+  assert.equal(pet.isValid, false);
+});
+
+test("its moves use joints that its models have", () => {
+  const read = (name) => JSON.parse(new TextDecoder().decode(helperResourceFiles()[name]));
+  const [body, glow] = read("models/entity/slib_helper.geo.json")["minecraft:geometry"].map((m) => m.bones.map(({ name }) => name));
+  assert.deepEqual(body, glow);
+  for (const name of Object.keys(read("animations/slib_helper.animation.json").animations["animation.slib.helper"].bones)) assert.ok(body.includes(name), name);
+});
+
+test("it faces forward again after cheering", () => {
+  const files = helperResourceFiles();
+  const { scripts } = JSON.parse(new TextDecoder().decode(files["entity/slib_helper.entity.json"]))["minecraft:client_entity"].description;
+  const math = { min: Math.min, max: Math.max, mod: (a, b) => a % b, lerp: (a, b, t) => a + (b - a) * t, clamp: (x, a, b) => Math.min(b, Math.max(a, x)) };
+  const v = {}, q = { delta_time: 0.05, modified_move_speed: 0, is_sitting: 0, property: () => q.cheers };
+  const run = (lines) => new Function("v", "q", "math", lines.join("\n"))(v, q, math);
+  run(scripts.initialize);
+  for (const ticks of [7, 20]) {
+    q.cheers = true;
+    for (let i = 0; i < ticks; i++) run(scripts.pre_animation);
+    assert.ok(v.party > 20);
+    q.cheers = false;
+    for (let i = 0; i < 60; i++) run(scripts.pre_animation);
+    assert.ok(Math.min(v.party, 360 - v.party) < 0.1, String(v.party));
+  }
+});

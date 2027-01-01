@@ -32,7 +32,7 @@ export const stopBuilding = (hologramId) => running.get(hologramId)?.();
 /**
  * Places the missing blocks a few at a time. Each block's item leaves the bench as it is placed, so stopping
  * at any moment loses nothing, and starting again simply carries on.
- * @param {Player} player @param {Block} bench @param {Entity} hologram @param {Vector3} origin @param {Plan} plan @param {() => void} onFinish @param {Structure} [structure] whose containers to fill
+ * @param {Player} player @param {Block} bench @param {Entity} hologram @param {Vector3} origin @param {Plan} plan @param {(placed: number) => void} onFinish gets how many were placed, or 0 if it was stopped early @param {Structure} [structure] whose containers to fill
  */
 export function startBuilding(player, bench, hologram, origin, plan, onFinish, structure) {
   const id = hologram.id;
@@ -44,11 +44,11 @@ export function startBuilding(player, bench, hologram, origin, plan, onFinish, s
   const perStep = Math.min(MAX_PLACED_PER_STEP, Math.ceil(plan.units.length / STEPS_PER_BUILD));
   const area = areaOf(origin, plan);
 
-  /** @param {string} message */
-  const finish = (message) => {
+  /** @param {string} message @param {boolean} [isDone] */
+  const finish = (message, isDone = false) => {
     system.clearRun(run);
     running.delete(id);
-    onFinish();
+    onFinish(isDone ? placed : 0);
     if (player.isValid) player.sendMessage(message);
   };
 
@@ -90,7 +90,7 @@ export function startBuilding(player, bench, hologram, origin, plan, onFinish, s
           ...(unfilled ? [`§e${many(unfilled)} couldn't be filled yet. Put in what the storage box still lists and pull the lever again.`] : []),
           ...(special ? [`§6${special} special items, such as potions or enchanted gear, are for you to put in.`] : []),
         ];
-        return finish([`§aBuild finished: ${placed} placed${filled ? `, ${many(filled)} filled` : ""}.${skipped}`, ...notes].join("\n"));
+        return finish([`§aBuild finished: ${placed} placed${filled ? `, ${many(filled)} filled` : ""}.${skipped}`, ...notes].join("\n"), true);
       }
       const unit = plan.units[next];
       const states = unit.cells.map((cell) => check(hologram.dimension, origin, cell));

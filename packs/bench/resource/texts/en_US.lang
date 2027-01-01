@@ -5,3 +5,5 @@ item.slib:wand=Blueprint Wand
 item.slib:scanner=Blueprint Scanner
 entity.slib:board.name=Materials Board
 action.interact.slib_board=Open storage
+entity.slib:helper.name=Little Fella
+item.spawn_egg.entity.slib:helper.name=Little Fella Spawn Egg

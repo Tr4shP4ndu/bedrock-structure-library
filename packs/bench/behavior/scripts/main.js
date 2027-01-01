@@ -3,6 +3,7 @@ import { boardPartAt } from "./board.js";
 import { isBuilding, prettyName, startBuilding, stopBuilding } from "./build.js";
 import { buildsForFree, countInventory, emptyStore, feedNeeded, feedSlot, giveTools, putToolsAway, readStore, usableItem } from "./items.js";
 import { SLOTS_PER_BOX, setPlain, short, showBook, showBox, showForm, usesPlain } from "./forms.js";
+import { helpersVisit, onBuilt, setHelpersVisit, startHelpers } from "./helpers.js";
 import { HOLOGRAM, TOO_FAR, findHologram, isMirrored, locationKey, mirrorHologram, moveHologram, numberOf, originOf, showHologram, showsCrew, syncStructure, turnHologram } from "./hologram.js";
 import { showBlueLight, showLever } from "./magic.js";
 import { hitsBlock, leverTip, partAt, repairTouch, toolTips } from "./parts.js";
@@ -219,6 +220,8 @@ async function openBench(player, bench) {
   }
   const hasCrew = showsCrew(hologram);
   rows.push([hasCrew ? "Hide workers" : "Show workers", again(() => hologram.setDynamicProperty("noCrew", hasCrew || undefined))]);
+  const visit = helpersVisit();
+  rows.push([visit ? "Stop little fellas visiting" : "Let little fellas visit", again(() => setHelpersVisit(!visit))]);
   const [toolLabel, toolAction] = toolButton(player, bench);
   rows.push([toolLabel, toolAction]);
   rows.push([usesPlain(player) ? "Use book and chest screens" : "Use simple menus", () => {
@@ -434,7 +437,10 @@ async function confirmBuild(player, bench, hologram, structure, atOnce = false) 
     // Another player may have moved or turned the hologram while this was open.
     if (pose() !== plannedPose) return player.sendMessage("§eThe hologram was moved. Open the bench and try again.");
     if (!buildsForFree(player)) feedNeeded(player, bench, all);
-    startBuilding(player, bench, hologram, origin, plan, () => updateLook(bench), structure);
+    startBuilding(player, bench, hologram, origin, plan, (placed) => {
+      updateLook(bench);
+      onBuilt(player, bench, placed);
+    }, structure);
     updateLook(bench);
   };
   if (atOnce && inTheWay) {
@@ -716,3 +722,4 @@ world.beforeEvents.playerInteractWithBlock.subscribe((event) => {
 });
 startWands();
 startScanners();
+startHelpers();

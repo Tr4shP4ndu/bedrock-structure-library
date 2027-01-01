@@ -12,7 +12,7 @@ const PARTS = {
 };
 const MAX_WORKERS = 4;
 const DUST = 3; // specks behind each worker
-const LEGS = /** @type {[string, number][]} */ ([["leg_left", -1], ["leg_right", 1]]); // model x runs west, so this is the left one seen from the front
+export const LEGS = /** @type {[string, number][]} */ ([["leg_left", -1], ["leg_right", 1]]); // model x runs west, so this is the left one seen from the front
 
 export const workersFor = ([w, h, d]) => (w * h * d < 60 ? 2 : w * h * d < 1000 ? 3 : MAX_WORKERS);
 /** Large builds are looked at from further away, so their workers are larger. */

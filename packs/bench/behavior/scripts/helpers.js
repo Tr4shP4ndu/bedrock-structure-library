@@ -1,0 +1,133 @@
+// The little fellas: workers that come to look at a finished build, and can be tamed. How they fly, follow and sit is in entities/helper.json.
+import { GameMode, system, world } from "@minecraft/server";
+
+/** @import { Block, Dimension, Entity, Player, Vector3 } from "@minecraft/server" */
+
+export const HELPER = "slib:helper";
+const MIN_PLACED = 30; // smaller builds don't draw a crowd
+const CHANCE = 0.25; // after the first one, which always comes
+const STAYS_FOR = 300; // seconds
+const CHECK_EVERY = 5; // seconds
+const CHEER_TICKS = 80;
+const NEARBY = 32;
+const OFF = "slib:noHelpers";
+
+/** @param {Entity} helper Only visitors have a time at which they leave. */
+const timeLeft = (helper) => /** @type {number | undefined} */ (helper.getDynamicProperty("timeLeft"));
+/** @param {Vector3} a @param {Vector3} b */
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
+/** Whether little fellas come to look at builds in this world. */
+export const helpersVisit = () => world.getDynamicProperty(OFF) !== true;
+
+/** @param {boolean} visit */
+export function setHelpersVisit(visit) {
+  world.setDynamicProperty(OFF, visit ? undefined : true);
+  if (visit) return;
+  for (const helper of loadedHelpers()) if (timeLeft(helper) !== undefined) sendAway(helper);
+}
+
+/** Those in every dimension that has a player in it. */
+function loadedHelpers() {
+  const dimensions = new Map(world.getAllPlayers().map((player) => [player.dimension.id, player.dimension]));
+  return [...dimensions.values()].flatMap((dimension) => dimension.getEntities({ type: HELPER }));
+}
+
+/** @param {Dimension} dimension @param {string} particle @param {Vector3} at @param {string} sound */
+function puff(dimension, particle, at, sound) {
+  try {
+    dimension.spawnParticle(particle, { x: at.x, y: at.y + 0.5, z: at.z });
+    dimension.playSound(sound, at);
+  } catch {
+    // Only for show, so an unloaded area doesn't matter.
+  }
+}
+
+/** @type {Map<string, number>} helper ID to the tick at which it stops cheering */
+const cheering = new Map();
+
+/** @param {Entity} helper */
+function cheer(helper) {
+  cheering.set(helper.id, system.currentTick + CHEER_TICKS);
+  helper.setProperty("slib:cheer", true);
+  system.runTimeout(() => {
+    if (system.currentTick < (cheering.get(helper.id) ?? 0)) return; // it was cheered up again
+    cheering.delete(helper.id);
+    if (helper.isValid) helper.setProperty("slib:cheer", false);
+  }, CHEER_TICKS);
+}
+
+/** @param {Entity} helper */
+function sendAway(helper) {
+  puff(helper.dimension, "slib:burst", helper.location, "mob.allay.item_taken");
+  helper.remove();
+}
+
+/** A free place to appear: above the bench, or beside it. @param {Block} bench @returns {Vector3 | undefined} */
+function placeBy({ dimension, location: { x, y, z } }) {
+  for (const [dx, dy, dz] of [[0, 2, 0], [0, 1, 0], [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) {
+    try {
+      if (dimension.getBlock({ x: x + dx, y: y + dy, z: z + dz })?.typeId === "minecraft:air") return { x: x + dx + 0.5, y: y + dy + 0.1, z: z + dz + 0.5 };
+    } catch {
+      // Above the top of the world, or not loaded.
+    }
+  }
+}
+
+/** Called when a build is finished: little fellas nearby cheer, and a new one may come. @param {Player} player @param {Block} bench @param {number} placed */
+export function onBuilt(player, bench, placed) {
+  if (!placed || !bench.isValid) return;
+  const near = bench.dimension.getEntities({ type: HELPER }).filter((helper) => distance(helper.location, bench.location) < NEARBY);
+  near.forEach(cheer);
+  if (placed < MIN_PLACED || !player.isValid || !helpersVisit() || near.some((helper) => timeLeft(helper) !== undefined)) return;
+  const hasMet = player.getDynamicProperty("slib:metHelper") === true;
+  if (hasMet && Math.random() >= CHANCE) return;
+  const at = placeBy(bench);
+  if (!at) return;
+  const helper = bench.dimension.spawnEntity(HELPER, at);
+  helper.setDynamicProperty("timeLeft", STAYS_FOR);
+  helper.triggerEvent("slib:visit");
+  player.setDynamicProperty("slib:metHelper", true);
+  puff(bench.dimension, "slib:burst", at, "mob.allay.item_given");
+  cheer(helper);
+  player.sendMessage("§dA little fella came to look at your build!§r Give it an §dAmethyst Shard§r within five minutes and it stays with you.");
+}
+
+/** Visitors leave after a while. Time only passes while someone is there. */
+function passTime() {
+  for (const helper of loadedHelpers()) {
+    if (helper.getProperty("slib:cheer") && !cheering.has(helper.id)) helper.setProperty("slib:cheer", false); // the game was closed while it cheered
+    const left = timeLeft(helper);
+    if (left === undefined) continue;
+    if (helper.getComponent("minecraft:is_tamed")) helper.setDynamicProperty("timeLeft", undefined);
+    else if (left <= CHECK_EVERY) sendAway(helper);
+    else helper.setDynamicProperty("timeLeft", left - CHECK_EVERY);
+  }
+}
+
+/** The game does the taming. This remembers who did it, and celebrates. @param {Player} player @param {Entity} helper */
+function onTouched(player, helper) {
+  if (!helper.isValid || !player.isValid || !helper.getComponent("minecraft:is_tamed") || helper.getDynamicProperty("owner") !== undefined) return;
+  helper.setDynamicProperty("owner", player.id);
+  helper.setDynamicProperty("timeLeft", undefined);
+  puff(helper.dimension, "slib:burst", helper.location, "random.levelup");
+  cheer(helper);
+  player.sendMessage("§aYou have a little fella!§r It follows you. Tap it to let it wait, and tap again to go on. A Name Tag gives it a name.");
+}
+
+/** Nothing hurts them, so this is how to let one go. @param {Player} player @param {Entity} helper */
+function onHit(player, helper) {
+  const owner = helper.getDynamicProperty("owner");
+  if (player.isSneaking && player.getGameMode() === GameMode.Creative && (owner === undefined || owner === player.id)) sendAway(helper);
+}
+
+export function startHelpers() {
+  system.runInterval(passTime, CHECK_EVERY * 20);
+  world.afterEvents.playerInteractWithEntity.subscribe(({ player, target }) => {
+    // A moment later, when the game has changed it into a pet.
+    if (target.isValid && target.typeId === HELPER) system.runTimeout(() => onTouched(player, target), 2);
+  });
+  world.afterEvents.entityHitEntity.subscribe(({ damagingEntity, hitEntity }) => {
+    if (hitEntity.isValid && hitEntity.typeId === HELPER && damagingEntity.typeId === "minecraft:player") onHit(/** @type {Player} */ (damagingEntity), hitEntity);
+  });
+}

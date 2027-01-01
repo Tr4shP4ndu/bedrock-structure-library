@@ -75,7 +75,7 @@ export const dimension = {
       id: String(nextId++), typeId, location, dimension, isValid: true,
       getProperty: (n) => props[n], setProperty: (n, v) => { props[n] = v; },
       getDynamicProperty: (n) => dynamic[n], setDynamicProperty: (n, v) => { dynamic[n] = v; },
-      teleport(l) { e.location = l; }, remove() { e.isValid = false; },
+      teleport(l) { e.location = l; }, triggerEvent() {}, getComponent: (n) => (n === "minecraft:is_tamed" && e.isTamed ? {} : undefined), remove() { e.isValid = false; },
     };
     entities.push(e);
     return e;

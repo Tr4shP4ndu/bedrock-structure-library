@@ -1,6 +1,7 @@
 // Puts the Structure Bench add-on together. Runs both in Node and inside the iPhone app.
 import { strToU8, zipSync } from "fflate";
 import { makeArt } from "./art.mjs";
+import { helperResourceFiles } from "./helper.mjs";
 import { boardResourceFiles, hologramResourceFiles } from "./hologram.mjs";
 import { readStructure } from "./read.mjs";
 
@@ -61,6 +62,7 @@ export async function assembleBench(structures, source, ids, version, textures) 
     bench_resource: {
       ...source.resource,
       ...(await hologramResourceFiles(read, textures)),
+      ...helperResourceFiles(),
       ...boardResourceFiles(structures.flatMap(({ name }) => (boards[name] ?? []).map((_, page) => boardSheet(name, page)))),
       ...pictures,
       "manifest.json": json({
