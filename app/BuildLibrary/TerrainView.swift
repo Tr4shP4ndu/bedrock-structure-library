@@ -96,6 +96,8 @@ struct TerrainView: UIViewRepresentable {
         private var paints: (texture: UIImage, solid: SCNMaterial, clear: SCNMaterial)?
         private let solid = Coordinator.material(isClear: false)
         private let clear = Coordinator.material(isClear: true)
+        /// Every material in use. Tiles keep the texture they were made with, so there can be several, which all need to know where the middle is.
+        private let materials = NSHashTable<SCNMaterial>.weakObjects()
         /// From where to where the ground fades out, counted from the middle.
         private var fade = SIMD2<Float>(1000, 1001)
         private var wanted: [TerrainKey] = []
@@ -122,6 +124,8 @@ struct TerrainView: UIViewRepresentable {
             origin = Self.key(model.center)
             terrain = Self.terrain(model)
             super.init()
+            materials.add(solid)
+            materials.add(clear)
             let lens = SCNCamera()
             lens.usesOrthographicProjection = true
             lens.zNear = 1
@@ -234,7 +238,7 @@ struct TerrainView: UIViewRepresentable {
             eye.simdOrientation = simd_quatf(angle: -camera.yaw, axis: [0, 1, 0]) * simd_quatf(angle: -camera.pitch, axis: [1, 0, 0])
             eye.simdPosition = target - front * 2000
             load(scale, view.bounds.size)
-            for material in [solid, clear, paints?.solid, paints?.clear] { if let material { light(material) } }
+            materials.allObjects.forEach(light)
             SCNTransaction.commit()
             // Small blocks don't need textures. The gap between the two keeps it from switching back and forth.
             isClose = scale > (isClose ? 3.5 : 4.5)
@@ -357,8 +361,7 @@ struct TerrainView: UIViewRepresentable {
                 if ModelStore.shared.status == .plain { retryAt = .now + 20 }
                 if paints?.texture !== models.texture {
                     let new = (models.texture, Self.material(isClear: false, texture: models.texture), Self.material(isClear: true, texture: models.texture))
-                    light(new.1)
-                    light(new.2)
+                    for material in [new.1, new.2] { materials.add(material); light(material) }
                     paints = new
                 }
                 let paint = Paints(solid: paints!.solid, clear: paints!.clear), places_ = places
