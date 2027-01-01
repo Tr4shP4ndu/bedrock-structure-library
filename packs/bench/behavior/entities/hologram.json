@@ -93,7 +93,8 @@
     "components": {
       "minecraft:type_family": {
         "family": [
-          "inanimate"
+          "inanimate",
+          "slib_hologram"
         ]
       },
       "minecraft:health": {

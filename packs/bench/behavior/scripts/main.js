@@ -1,18 +1,18 @@
 import { system, world } from "@minecraft/server";
 import { boardPartAt } from "./board.js";
 import { isBuilding, prettyName, startBuilding, stopBuilding } from "./build.js";
+import { BUILDS, pictureOf, pictured, startBuilds, structureOf } from "./builds.js";
 import { askToBuild, isInCamera, startCameras } from "./camera.js";
 import { buildsForFree, countInventory, emptyStore, feedNeeded, feedSlot, giveTools, putToolsAway, readStore, usableItem } from "./items.js";
 import { SLOTS_PER_BOX, setPlain, short, showBook, showBox, showForm, usesPlain } from "./forms.js";
 import { helpersVisit, onBuilt, setHelpersVisit, startHelpers } from "./helpers.js";
-import { HOLOGRAM, TOO_FAR, findHologram, isMirrored, locationKey, mirrorHologram, moveHologram, numberOf, originOf, showHologram, showsCrew, syncStructure, turnHologram } from "./hologram.js";
+import { TOO_FAR, findHologram, isHologram, isMirrored, locationKey, mirrorHologram, moveHologram, numberOf, originOf, showHologram, showsCrew, syncStructure, turnHologram } from "./hologram.js";
 import { showBlueLight, showLever } from "./magic.js";
 import { hitsBlock, leverTip, partAt, repairTouch, toolTips } from "./parts.js";
 import { getPlan, survey } from "./plan.js";
-import { BOARD, amountIn, benchOf, clearStage, refreshStage, showsBoard, turnPage, updateStage } from "./stage.js";
+import { BOARDS, amountIn, benchOf, clearStage, isBoard, refreshStage, showsBoard, turnPage, updateStage } from "./stage.js";
 import { canFill, fillsContainers, itemsIn, toFill } from "./stock.js";
 import { SCANNER, startScanners, tapScanner, tapScannerOnBlock } from "./scanner.js";
-import { ICONS, STRUCTURES } from "./structures.js";
 import { GIZMO, holdsWand, isGizmoInUse, linkWand, startWands, tapWand } from "./wand.js";
 
 /** @import { Block, Dimension, Entity, Player, Vector3 } from "@minecraft/server" */
@@ -24,9 +24,6 @@ const BENCH = "slib:bench";
 const MAX_MARKERS = 40;
 /** @param {string} name */
 const icon = (name) => `textures/slib/${name}`;
-/** @param {{ name: string, picture?: boolean }} build */
-const pictureOf = (build) => icon(build.picture ? `build/${build.name}` : "icon_book");
-const pictured = new Set(ICONS);
 /** @param {string} id */
 const itemIcon = (id) => {
   const name = id.replace(/^minecraft:/, "");
@@ -139,19 +136,19 @@ const stillThere = (bench, hologram) => () => bench.isValid && bench.typeId === 
 function openBook(player, bench, name, folder) {
   const hologram = findHologram(bench);
   const current = hologram && syncStructure(hologram);
-  const chosen = STRUCTURES.find((s) => s.name === name) ?? current ?? STRUCTURES[0];
-  if (!chosen) return showMenu(player, bench, undefined, "Builds", "This pack has no builds in it yet.", []);
+  const chosen = BUILDS.find((s) => s.name === name) ?? current ?? BUILDS[0];
+  if (!chosen) return showMenu(player, bench, undefined, "Builds", "There are no builds yet. Make a builds pack in the app, and turn it on in this world.", []);
 
   const folderOf = (/** @type {{ folder?: string }} */ s) => s.folder ?? "Other";
-  const folders = [...new Set(STRUCTURES.map(folderOf))].sort();
+  const folders = [...new Set(BUILDS.map(folderOf))].sort();
   const open = folder ?? folderOf(chosen);
   /** @type {Button[]} */
   const rows = [];
   for (const f of folders) {
     const isOpen = folders.length < 2 || f === open;
-    if (folders.length > 1) rows.push([`${f} (${STRUCTURES.filter((s) => folderOf(s) === f).length})`, () => openBook(player, bench, chosen.name, f)]);
+    if (folders.length > 1) rows.push([`${f} (${BUILDS.filter((s) => folderOf(s) === f).length})`, () => openBook(player, bench, chosen.name, f)]);
     if (!isOpen) continue;
-    for (const s of STRUCTURES) {
+    for (const s of BUILDS) {
       if (folderOf(s) !== f) continue;
       const indent = folders.length > 1 ? "   " : "";
       rows.push([`${indent}${s === chosen ? "§9" : ""}${short(s.title)}`, () => openBook(player, bench, s.name, f)]);
@@ -279,7 +276,7 @@ function openMove(player, bench, hologram) {
 
 /** `inside` is what containers still need, and `all` is that together with the blocks. @param {Entity} hologram @param {Structure} structure */
 async function surveyHologram(hologram, structure) {
-  const plan = await getPlan(`slib:${structure.name}`, numberOf(hologram, "slib:rotation"), isMirrored(hologram));
+  const plan = await getPlan(structureOf(structure), numberOf(hologram, "slib:rotation"), isMirrored(hologram));
   const origin = originOf(hologram);
   const result = await survey(hologram.dimension, origin, plan);
   const containers = hologram.isValid ? toFill(hologram, structure) : [];
@@ -620,10 +617,10 @@ async function onTapBoard(player, board) {
   }
 }
 world.afterEvents.playerInteractWithEntity.subscribe(({ player, target }) => {
-  if (target.isValid && target.typeId === BOARD) onTapBoard(player, target);
+  if (target.isValid && isBoard(target)) onTapBoard(player, target);
 });
 world.afterEvents.entityHitEntity.subscribe(({ damagingEntity, hitEntity }) => {
-  if (hitEntity.isValid && hitEntity.typeId === BOARD && damagingEntity.typeId === "minecraft:player") onTapBoard(/** @type {Player} */ (damagingEntity), hitEntity);
+  if (hitEntity.isValid && isBoard(hitEntity) && damagingEntity.typeId === "minecraft:player") onTapBoard(/** @type {Player} */ (damagingEntity), hitEntity);
 });
 
 /** @type {Record<Part, string>} */
@@ -643,7 +640,7 @@ function showAims() {
         aim = `${benchKey(block)}|${part}`;
         if (aims.get(player.id) !== aim) player.onScreenDisplay.setActionBar(PART_NAMES[part]);
       } else {
-        const board = player.getEntitiesFromViewDirection({ maxDistance: 7, type: BOARD })[0]?.entity;
+        const board = player.getEntitiesFromViewDirection({ maxDistance: 7, families: [BOARDS] })[0]?.entity;
         const owner = board && benchOf(board);
         const side = board && owner?.typeId === BENCH ? aimedBoardPart(player, board, owner) : undefined;
         if (board && side && Number(board.getProperty("slib:pages")) > 1) {
@@ -696,7 +693,7 @@ world.afterEvents.playerLeave.subscribe(({ playerId }) => {
 
 world.afterEvents.entityLoad.subscribe(({ entity }) => {
   if (!entity.isValid) return;
-  if (entity.typeId === HOLOGRAM) syncStructure(entity);
+  if (isHologram(entity)) syncStructure(entity);
   else if (entity.typeId === GIZMO && !isGizmoInUse(entity)) entity.remove(); // left over from an earlier session
 });
 
@@ -723,6 +720,7 @@ world.beforeEvents.playerInteractWithBlock.subscribe((event) => {
     system.run(() => tapWand(player));
   }
 });
+startBuilds();
 startWands();
 startScanners();
 startHelpers(askToBuild);

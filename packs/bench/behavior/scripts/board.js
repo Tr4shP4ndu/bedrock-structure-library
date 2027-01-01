@@ -14,9 +14,6 @@ export const BOARD_SIZE = { half: 16, paperHalf: 12.5, top: 34.5, paperTop: 33 }
 /** @param {{ needs?: unknown[] }} structure */
 export const pagesOf = ({ needs }) => Math.min(MAX_PAGES, Math.ceil((needs?.length ?? 0) / ROWS));
 
-/** Every page of every build is one picture, in order. @param {{ needs?: unknown[] }[]} structures @param {number} index @param {number} page */
-export const sheetOf = (structures, index, page) => structures.slice(0, index).reduce((sum, s) => sum + pagesOf(s), 0) + page;
-
 /**
  * What each row of a page shows: how many there are, or READY. What is already built counts as well as what is in the drawer.
  * @param {[id: string, count: number][]} needs @param {number} page

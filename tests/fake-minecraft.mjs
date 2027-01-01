@@ -66,7 +66,7 @@ export const dimension = {
   id: "overworld",
   loaded: () => true,
   getBlock: (p) => (dimension.loaded(p) ? new Block(p) : undefined),
-  getEntities: ({ type }) => entities.filter((e) => e.typeId === type && e.isValid),
+  getEntities: ({ type, families }) => entities.filter((e) => e.isValid && (families ? families.every((f) => f === `slib_${e.typeId.split(":")[1]}`) : e.typeId === type)),
   spawnParticle(id, at, vars) { particles.push({ id, at, vars }); },
   playSound() {},
   getPlayers: () => players,
@@ -91,10 +91,13 @@ export function addStructure(id, size, cells) {
 }
 
 export const players = [];
-export const events = { itemUse: [], playerInteractWithBlock: [], playerInteractWithEntity: [], entityHitEntity: [], beforeTouch: [], entityHurt: [], playerSpawn: [], buttons: [], swings: [], scripts: [] };
+/** Script events that were sent, as [id, message]. */
+export const sent = [];
+export const events = { itemUse: [], playerInteractWithBlock: [], playerInteractWithEntity: [], entityHitEntity: [], beforeTouch: [], entityHurt: [], playerSpawn: [], buttons: [], swings: [], scripts: [], worldLoad: [] };
 const system = {
   currentTick: 0,
   run: (f) => void f(),
+  sendScriptEvent(id, message) { sent.push([id, message]); for (const f of events.scripts) f({ id, message }); },
   afterEvents: { scriptEventReceive: { subscribe: (f) => events.scripts.push(f) } },
   beforeEvents: { startup: { subscribe: (f) => startup.push(f) } },
   runJob(g) { jobs.add(g); return nextId++; },
@@ -129,8 +132,9 @@ const server = {
         if (worldStructures.has(id)) throw new Error("already exists");
         worldStructures.set(id, { from, to, options });
       },
-    }, afterEvents: { playerInteractWithEntity: { subscribe: (f) => events.playerInteractWithEntity.push(f) }, entityHitEntity: { subscribe: (f) => events.entityHitEntity.push(f) }, entityLoad: { subscribe() {} }, entityHurt: { subscribe: (f) => events.entityHurt.push(f) }, playerSpawn: { subscribe: (f) => events.playerSpawn.push(f) }, playerSwingStart: { subscribe: (f) => events.swings.push(f) }, playerButtonInput: { subscribe: (f) => events.buttons.push(f) }, playerLeave: { subscribe() {} }, itemUse: { subscribe: (f) => events.itemUse.push(f) } },
+    }, afterEvents: { playerInteractWithEntity: { subscribe: (f) => events.playerInteractWithEntity.push(f) }, entityHitEntity: { subscribe: (f) => events.entityHitEntity.push(f) }, worldLoad: { subscribe: (f) => events.worldLoad.push(f) }, entityLoad: { subscribe() {} }, entityHurt: { subscribe: (f) => events.entityHurt.push(f) }, playerSpawn: { subscribe: (f) => events.playerSpawn.push(f) }, playerSwingStart: { subscribe: (f) => events.swings.push(f) }, playerButtonInput: { subscribe: (f) => events.buttons.push(f) }, playerLeave: { subscribe() {} }, itemUse: { subscribe: (f) => events.itemUse.push(f) } },
     beforeEvents: { playerInteractWithBlock: { subscribe: (f) => events.playerInteractWithBlock.push(f) }, playerInteractWithEntity: { subscribe: (f) => events.beforeTouch.push(f) }, playerBreakBlock: { subscribe() {} } },
+    sendMessage: (t) => messages.push(t),
     getAllPlayers: () => players },
 };
 class ActionFormData {

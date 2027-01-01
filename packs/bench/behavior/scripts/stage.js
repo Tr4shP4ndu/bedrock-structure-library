@@ -1,19 +1,21 @@
 // What shows around a bench: the materials board, the workers, the box around the hologram, and marks on blocks that are in the way.
 import { system } from "@minecraft/server";
-import { ROWS, EMPTY_ROW, pagesOf, rowsOf, sheetOf } from "./board.js";
+import { ROWS, EMPTY_ROW, pagesOf, rowsOf } from "./board.js";
 import { isBuilding } from "./build.js";
+import { boardOf, sheetFor } from "./builds.js";
 import { CREW, findHologram, locationKey, numberOf, originOf, setCrew, syncStructure } from "./hologram.js";
 import { readStore } from "./items.js";
 import { showMarks } from "./magic.js";
 import { beside, turnsOf } from "./parts.js";
 import { rotate } from "./rotate.js";
-import { STRUCTURES } from "./structures.js";
 
 /** @import { Block, Entity, Vector3 } from "@minecraft/server" */
 /** @typedef {{ missing: number, unloaded: number, wrong: Vector3[], turned: Vector3[], needed: Map<string, number> }} Survey */
-/** @typedef {{ name: string, size: number[], needs?: [id: string, count: number][] }} Structure */
+/** @typedef {{ name: string, size: number[], needs?: [id: string, count: number][], pack?: string }} Structure */
 
-export const BOARD = "slib:board";
+export const BOARDS = "slib_board"; // the family of boards: every builds pack has one of its own
+/** @param {Entity} entity */
+export const isBoard = (entity) => /^slib(_\w+)?:board$/.test(entity.typeId);
 const AREA = { CLEAR: 0, BLOCKED: 1, DONE: 2, HIDDEN: 3 };
 const BOARD_DISTANCE = 1.55;
 const CHECK_EVERY = 40; // ticks
@@ -29,7 +31,7 @@ const stages = new Map();
 const keyOf = (bench) => `${bench.dimension.id}|${locationKey(bench.location)}`;
 
 /** @param {Block} bench @returns {Entity[]} */
-const boardsOf = (bench) => bench.dimension.getEntities({ type: BOARD }).filter((e) => e.getDynamicProperty("bench") === locationKey(bench.location));
+const boardsOf = (bench) => bench.dimension.getEntities({ families: [BOARDS] }).filter((e) => e.getDynamicProperty("bench") === locationKey(bench.location));
 
 /** The bench a board belongs to. @param {Entity} board @returns {Block | undefined} */
 export function benchOf(board) {
@@ -163,11 +165,11 @@ function tellBlocked(hologram, { size: [w, h, d] }, { told }, { wrong, turned })
 
 /** Keeps one board beside the bench, wherever there is room. @param {Block} bench @param {string} facing @param {Entity} hologram @param {Structure} structure @param {Survey} [survey] */
 function showBoard(bench, facing, hologram, structure, survey) {
-  const [board, ...others] = boardsOf(bench);
-  for (const extra of others) extra.remove();
+  const all = boardsOf(bench), type = boardOf(structure), board = all.find((b) => b.typeId === type);
+  for (const extra of all) if (extra !== board) extra.remove();
   const place = structure.needs?.length && showsBoard(hologram) ? findPlace(bench, facing, hologram, structure) : undefined;
   if (!place) return board?.remove();
-  const shown = board ?? bench.dimension.spawnEntity(BOARD, place);
+  const shown = board ?? bench.dimension.spawnEntity(type, place);
   if (!board) shown.setDynamicProperty("bench", locationKey(bench.location));
   const { x, z } = shown.location;
   if (Math.abs(x - place.x) + Math.abs(z - place.z) > 0.01) shown.teleport(place);
@@ -186,7 +188,7 @@ const pageOf = (board, structure) => (board.getDynamicProperty("pageOf") === str
 /** @param {Entity} board @param {Block} bench @param {Structure} structure @param {Survey} [survey] */
 function fillBoard(board, bench, structure, survey) {
   const page = pageOf(board, structure);
-  setIfNew(board, "slib:sheet", sheetOf(STRUCTURES, STRUCTURES.findIndex((s) => s === structure), page));
+  setIfNew(board, "slib:sheet", sheetFor(structure, page));
   setIfNew(board, "slib:pages", pagesOf(structure));
   const rows = survey ? rowsOf(structure.needs ?? [], page, survey.needed, readStore(bench)) : [];
   for (let i = 0; i < ROWS; i++) setIfNew(board, `slib:row${i}`, rows[i] ?? EMPTY_ROW);

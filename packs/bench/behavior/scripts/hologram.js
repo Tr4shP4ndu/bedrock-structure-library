@@ -1,10 +1,11 @@
+import { BUILDS, hologramOf, indexOf, mayCome } from "./builds.js";
 import { afterMirror, originAfterTurn } from "./gizmo.js";
 import { rotate } from "./rotate.js";
-import { STRUCTURES } from "./structures.js";
 
+/** @import { Build } from "./builds.js" */
 /** @import { Block, Entity, Vector3 } from "@minecraft/server" */
 
-export const HOLOGRAM = "slib:hologram";
+const FAMILY = "slib_hologram"; // every builds pack has a hologram of its own
 export const MAX_MOVE = 48; // keeps the hologram loaded whenever its bench is
 export const TOO_FAR = `§eThe hologram must stay within ${MAX_MOVE} blocks of the bench.`;
 
@@ -14,19 +15,24 @@ export const locationKey = ({ x, y, z }) => `${x},${y},${z}`;
 /** @param {Pick<Block, "dimension" | "location">} bench @returns {Entity | undefined} */
 export function findHologram(bench) {
   return bench.dimension
-    .getEntities({ type: HOLOGRAM })
+    .getEntities({ families: [FAMILY] })
     .find((e) => e.getDynamicProperty("bench") === locationKey(bench.location));
 }
 
-/** Structures are remembered by name, because their order changes when the pack is updated. @param {Entity} hologram */
+/** @param {Entity} entity */
+export const isHologram = (entity) => /^slib(_\w+)?:hologram$/.test(entity.typeId);
+
+/** Structures are remembered by name, because their order changes when the pack is updated. @param {Entity} hologram @returns {Build | undefined} */
 export function syncStructure(hologram) {
-  const index = STRUCTURES.findIndex((s) => s.name === hologram.getDynamicProperty("structure"));
-  if (index < 0) {
-    hologram.remove();
+  const name = String(hologram.getDynamicProperty("structure"));
+  const build = BUILDS.find((b) => b.name === name);
+  if (!build) {
+    if (!mayCome(name)) hologram.remove();
     return undefined;
   }
-  hologram.setProperty("slib:structure", index);
-  return STRUCTURES[index];
+  const index = indexOf(build);
+  if (hologram.getProperty("slib:structure") !== index) hologram.setProperty("slib:structure", index);
+  return build;
 }
 
 /** @param {Entity} e */
@@ -53,17 +59,23 @@ export function sendCrew(hologram, pos) {
   for (const axis of /** @type {const} */ (["x", "y", "z"])) hologram.setProperty(`slib:at_${axis}`, Math.abs(at[axis]));
 }
 
-/** Shows a structure, in place of the current one if there is one. @param {Block} bench @param {{ name: string }} structure */
+/** Shows a structure, in place of the current one if there is one. @param {Block} bench @param {Build} structure */
 export function showHologram(bench, structure) {
-  const current = findHologram(bench);
-  if (current) {
+  const current = findHologram(bench), type = hologramOf(structure);
+  if (current?.typeId === type) {
     current.setDynamicProperty("structure", structure.name);
     current.setProperty("slib:layer", -1);
     syncStructure(current);
     return;
   }
   const { x, y, z } = bench.location;
-  const hologram = bench.dimension.spawnEntity(HOLOGRAM, { x: x + 2.5, y, z: z + 0.5 });
+  const hologram = bench.dimension.spawnEntity(type, current?.location ?? { x: x + 2.5, y, z: z + 0.5 });
+  if (current) {
+    // From another pack, so it is another entity. Everything the player chose stays.
+    for (const name of ["slib:rotation", "slib:mirrored", "slib:blue"]) hologram.setProperty(name, current.getProperty(name) ?? 0);
+    for (const name of ["noBoard", "noFill", "noCrew"]) hologram.setDynamicProperty(name, current.getDynamicProperty(name));
+    current.remove();
+  }
   hologram.setDynamicProperty("bench", locationKey(bench.location));
   hologram.setDynamicProperty("structure", structure.name);
   syncStructure(hologram);

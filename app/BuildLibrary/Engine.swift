@@ -31,10 +31,14 @@ final class Engine: NSObject, WKNavigationDelegate {
         return try JSONDecoder().decode([Item].self, from: Data(text.utf8))
     }
 
-    func pack(_ builds: [PackInput], version: [Int]) async throws -> Data {
+    struct PackID: Encodable, Sendable { let uuid, title: String }
+
+    /// A pack with builds for the bench, or without `pack` the Structure Bench itself.
+    func pack(_ builds: [PackInput], version: [Int], as pack: PackID? = nil) async throws -> Data {
         let input = String(decoding: try JSONEncoder().encode(builds), as: UTF8.self)
-        let text = try await call("return await engine.pack(JSON.parse(input), version)", ["input": input, "version": version])
-        guard let data = Data(base64Encoded: text) else { throw WorldError("The pack could not be made.") }
+        let about = String(decoding: try JSONEncoder().encode(pack), as: UTF8.self)
+        let text = try await call("return await engine.pack(JSON.parse(input), version, JSON.parse(about) ?? undefined)", ["input": input, "version": version, "about": about])
+        guard let data = Data(base64Encoded: text) else { throw WorldError("The pack came out damaged. Please try again.") }
         return data
     }
 

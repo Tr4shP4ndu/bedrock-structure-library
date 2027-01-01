@@ -598,7 +598,7 @@ test("building puts on a show, and big builds stay quick", async () => {
 
 // ---- Parts of the bench ----
 
-const { boardPartAt, pagesOf, rowsOf, sheetOf } = await import("../packs/bench/behavior/scripts/board.js");
+const { boardPartAt, pagesOf, rowsOf } = await import("../packs/bench/behavior/scripts/board.js");
 const { partAt, repairTouch } = await import("../packs/bench/behavior/scripts/parts.js");
 /** Middles of the parts for a bench facing north, as they look in the game. */
 const SPOTS = { box: [8, 5, 0], book: [8, 13, 6], lever: [1.6, 13, 6], tools: [14.4, 13, 6] };
@@ -862,7 +862,6 @@ test("rows show amounts until nothing is lacking, a page at a time", () => {
   assert.deepEqual(rowsOf(needs, 1, needed, new Map()), [0, -2, -2, -2, -2, -2, -2, -2]);
   assert.equal(pagesOf({ needs }), 2);
   assert.equal(pagesOf({}), 0);
-  assert.equal(sheetOf([{ needs }, {}, { needs }], 2, 1), 3);
 });
 
 test("finds the board's arrows whichever way it faces", () => {

@@ -1,7 +1,7 @@
 // What the iPhone app calls. It runs in a hidden web view.
 import { itemCount, itemFor, normalize } from "../../packs/bench/behavior/scripts/blocks.js";
 import { itemPicture, makeArt, nameOf, pngOf } from "../../scripts/lib/art.mjs";
-import { assembleBench } from "../../scripts/lib/bench.mjs";
+import { assembleBench, assembleBuilds } from "../../scripts/lib/bench.mjs";
 import { Palette, facesOf, kindOf } from "../../scripts/lib/model.mjs";
 import { readStructure } from "../../scripts/lib/read.mjs";
 import { SAMPLES, Textures } from "../../scripts/lib/textures.mjs";
@@ -79,12 +79,13 @@ async function items(names, row, rows) {
   return Promise.all(names.map(async (id, i) => ({ id, name: nameOf(id), count: 1, icon: await iconFor(id, made?.palette[made.layers[0][rows[i]]]) })));
 }
 
-/** Builds the Structure Bench add-on. `input` has name, title, folder, size, data and stock for each structure. */
-async function pack(input, version) {
+/** Makes a builds pack, or without `builds` the Structure Bench itself. `input` has name, title, folder, size, data and stock for each structure, and `builds` the title and uuid. */
+async function pack(input, version, builds) {
   const structures = input.map((s) => ({ ...s, bytes: fromBase64(s.data) }));
   const { ids, behavior, resource } = await (await fetch("bench.json")).json();
   const unpack = (all) => Object.fromEntries(Object.entries(all).map(([name, text]) => [name, fromBase64(text)]));
-  return toBase64(await assembleBench(structures, { behavior: unpack(behavior), resource: unpack(resource) }, ids, version, await loadTextures()));
+  const source = { behavior: unpack(behavior), resource: unpack(resource) }, found = await loadTextures();
+  return toBase64(await (builds ? assembleBuilds(structures, source, builds, version, found) : assembleBench(structures, source, ids, version, found)));
 }
 
 window.engine = { models, pack, materials, items };

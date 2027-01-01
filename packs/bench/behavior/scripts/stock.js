@@ -7,7 +7,7 @@ import { rotate } from "./rotate.js";
 /** @import { Block, Entity, Vector3 } from "@minecraft/server" */
 /** @typedef {[slot: number, id: string, count: number, name?: string]} Stocked */
 /** @typedef {[x: number, y: number, z: number, items: Stocked[], special?: number]} Stock What was in one container. `special` counts items that can't be made again, such as potions and enchanted gear. */
-/** @typedef {{ name: string, size: number[], stock?: Stock[] }} Structure */
+/** @typedef {{ name: string, size: number[], stock?: Stock[], pack?: string }} Structure */
 /** @typedef {{ i: number, pos: Vector3, items: Stocked[], special: number }} ToFill `pos` is in the world */
 
 /** Whether the player wants containers filled. @param {Entity} hologram */

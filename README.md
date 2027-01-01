@@ -4,9 +4,11 @@ An iPhone app that copies builds out of your Minecraft Bedrock worlds and turns 
 
 1. Export a world from Minecraft and open it in the app.
 2. Choose a build on the map, trim it in 3D and save it.
-3. Tap **Add to Minecraft** to get the Structure Bench add-on with your builds inside. It shows holograms, keeps materials, checks for mistakes and can build for you. It contains a behavior pack, so it **turns off achievements** in worlds that use it.
+3. Tap **Add to Minecraft**. Get the **Structure Bench** once, and make a small **builds pack** whenever you have something new. Turn on both in your world. The bench shows holograms, keeps materials, checks for mistakes and can build for you. It contains a behavior pack, so it **turns off achievements** in worlds that use it.
 
-The same add-on can also be made on a computer or by GitHub, without the app.
+Making a builds pack again replaces that pack in Minecraft. You can have several, such as Farms and Castle, and use them together.
+
+The bench can also be made on a computer or by GitHub, without the app. Then the builds in `structures/` are inside it.
 
 ## Put the app on your iPhone
 You need a Mac with Xcode and Node.js 22 or newer. The app needs iOS 18 or newer, and its source is in `app/`.
