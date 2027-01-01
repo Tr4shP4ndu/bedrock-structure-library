@@ -52,7 +52,7 @@ struct MapView: View {
 
     var body: some View {
         Group {
-            if is3D { TerrainView(model: model, camera: camera, distance: distance).overlay(alignment: .topTrailing) { compass } }
+            if is3D { TerrainView(model: model, camera: camera, distance: distance).overlay(alignment: .topTrailing) { compass }.overlay(alignment: .bottom) { ModelStatus() } }
             else { flat }
         }
         .overlay(alignment: .topLeading) { if box == nil { modePicker } }

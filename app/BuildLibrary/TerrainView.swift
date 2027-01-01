@@ -81,7 +81,21 @@ struct TerrainView: UIViewRepresentable {
         private var terrain: Terrain
         private var dimension: WorldDimension
         private var tiles: [TerrainKey: Tile] = [:]
-        private struct Tile { let node: SCNNode?; let heights: [Int16] }
+        private struct Tile {
+            let node: SCNNode?
+            let heights: [Int16]
+            /// With real models and textures, shown in place of `node`.
+            var detail: SCNNode?
+        }
+        private var refining: Task<Void, Never>?
+        private var isClose = false
+        /// Textures can't be had without internet the first time, so wait before asking again.
+        private var retryAt = Date.distantPast
+        private var paints: (texture: UIImage, solid: SCNMaterial, clear: SCNMaterial)?
+        private let solid = Coordinator.material(isClear: false)
+        private let clear = Coordinator.material(isClear: true)
+        /// From where to where the ground fades out, counted from the middle.
+        private var fade = SIMD2<Float>(1000, 1001)
         private var wanted: [TerrainKey] = []
         private var loading: Set<TerrainKey> = []
         private var generation = 0
@@ -142,6 +156,7 @@ struct TerrainView: UIViewRepresentable {
             clock = nil
             generation += 1
             wanted = []
+            refining?.cancel()
         }
 
         // ---- Looking ----
@@ -161,14 +176,16 @@ struct TerrainView: UIViewRepresentable {
             let here = Self.key(place)
             if abs(here.x - origin.x) > 256 || abs(here.z - origin.z) > 256 {
                 origin = here
-                for (key, tile) in tiles { tile.node?.simdPosition = position(key) }
+                for (key, tile) in tiles { tile.node?.simdPosition = position(key); tile.detail?.simdPosition = position(key) }
             }
             look()
         }
 
         private func forget() {
             generation += 1
-            tiles.values.forEach { $0.node?.removeFromParentNode() }
+            tiles.values.forEach { $0.node?.removeFromParentNode(); $0.detail?.removeFromParentNode() }
+            refining?.cancel()
+            refining = nil
             tiles = [:]
             loading = []
             lastLoad = nil
@@ -208,8 +225,12 @@ struct TerrainView: UIViewRepresentable {
             eye.camera?.orthographicScale = view.bounds.height / 2 / scale
             eye.simdOrientation = simd_quatf(angle: -camera.yaw, axis: [0, 1, 0]) * simd_quatf(angle: -camera.pitch, axis: [1, 0, 0])
             eye.simdPosition = target - front * 2000
-            SCNTransaction.commit()
             load(scale, view.bounds.size)
+            for material in [solid, clear, paints?.solid, paints?.clear] { if let material { light(material) } }
+            SCNTransaction.commit()
+            // Small blocks don't need textures. The gap between the two keeps it from switching back and forth.
+            isClose = scale > (isClose ? 3.5 : 4.5)
+            refine()
         }
 
         // ---- Loading ----
@@ -222,10 +243,12 @@ struct TerrainView: UIViewRepresentable {
             let middle = Self.key(place)
             if let lastLoad, lastLoad.key == middle, lastLoad.radius == radius { return }
             lastLoad = (middle, radius)
+            fade = [Float(radius) * 0.75, Float(radius) - 20]
             func away(_ key: TerrainKey) -> Double { hypot(Double(key.x - middle.x), Double(key.z - middle.z)) * Double(TerrainTile.size) }
             // Keeps some extra, so small moves back and forth cost nothing.
             for (key, tile) in tiles where away(key) > Double(distance.rawValue) + 96 {
                 tile.node?.removeFromParentNode()
+                tile.detail?.removeFromParentNode()
                 tiles[key] = nil
             }
             let steps = Int(radius) / TerrainTile.size
@@ -241,11 +264,11 @@ struct TerrainView: UIViewRepresentable {
         private func startNext() -> Bool {
             guard let key = wanted.popLast() else { return false }
             loading.insert(key)
-            let (terrain, generation) = (terrain, generation)
+            let (terrain, generation, paints) = (terrain, generation, Paints(solid: solid, clear: clear))
             Task { [weak self] in
                 let made = await Task.detached(priority: .userInitiated) { () -> Made in
                     guard let tile = terrain.tile(key) else { return Made(node: nil, heights: []) }
-                    return Made(node: Self.node(tile), heights: tile.heights)
+                    return Made(node: Self.node(tile.solid, tile.clear, paints), heights: tile.heights)
                 }.value
                 guard let self, generation == self.generation else { return }
                 loading.remove(key)
@@ -256,22 +279,86 @@ struct TerrainView: UIViewRepresentable {
                 }
                 if focus == nil, key == Self.key(place) { look() }
                 _ = startNext()
+                refine()
             }
             return true
         }
 
-        private nonisolated static func node(_ tile: TerrainTile) -> SCNNode {
+        // ---- Textures ----
+
+        /// Shared by many tiles. Only changed on the main thread.
+        private struct Paints: @unchecked Sendable { let solid: SCNMaterial, clear: SCNMaterial }
+        private static let detailReach = 176.0
+
+        /// Draws the closest tiles with real models, a few at a time, and takes those away again that aren't needed.
+        private func refine() {
+            func away(_ key: TerrainKey) -> Double {
+                hypot((Double(key.x) + 0.5) * 32 - place.x, (Double(key.z) + 0.5) * 32 - place.y)
+            }
+            for (key, tile) in tiles where tile.detail != nil && (!isClose || away(key) > Self.detailReach + 64) {
+                tile.detail?.removeFromParentNode()
+                tile.node?.isHidden = false
+                tiles[key]?.detail = nil
+            }
+            guard isClose, refining == nil, Date.now > retryAt else { return }
+            let reach = min(Self.detailReach, Double(fade.y))
+            let next = tiles.filter { $1.node != nil && $1.detail == nil && away($0) < reach }.keys.sorted { away($0) < away($1) }.prefix(10)
+            if next.isEmpty { return }
+            let (terrain, generation) = (terrain, generation)
+            refining = Task { [weak self] in
+                let found = await Task.detached(priority: .userInitiated) { next.map { ($0, terrain.blocks($0)) } }.value
+                var kinds: [BlockVariant] = [], places: [BlockVariant: Int] = [:]
+                for kind in found.flatMap({ $0.1?.kinds ?? [] }) where places[kind] == nil { places[kind] = kinds.count; kinds.append(kind) }
+                let models = Task.isCancelled ? nil : await ModelStore.shared.models(for: kinds)
+                guard let self, generation == self.generation, !Task.isCancelled else { return }
+                guard let models else {
+                    retryAt = .now + 20
+                    refining = nil
+                    return
+                }
+                if ModelStore.shared.status == .plain { retryAt = .now + 20 }
+                if paints?.texture !== models.texture {
+                    let new = (models.texture, Self.material(isClear: false, texture: models.texture), Self.material(isClear: true, texture: models.texture))
+                    light(new.1)
+                    light(new.2)
+                    paints = new
+                }
+                let paint = Paints(solid: paints!.solid, clear: paints!.clear), places_ = places
+                for (key, blocks) in found {
+                    let made = await Task.detached(priority: .userInitiated) { () -> Made in
+                        guard let blocks else { return Made(node: SCNNode(), heights: []) }
+                        let parts = blocks.drawn(models.shapes, ids: blocks.kinds.map { models.ids[places_[$0]!] })
+                        return Made(node: Self.node(parts.solid, parts.clear, paint), heights: [])
+                    }.value
+                    guard generation == self.generation, !Task.isCancelled else { return }
+                    // It may have been let go in the meantime.
+                    guard isClose, let node = made.node, tiles[key] != nil else { continue }
+                    node.simdPosition = position(key)
+                    scene.rootNode.addChildNode(node)
+                    tiles[key]?.node?.isHidden = true
+                    tiles[key]?.detail = node
+                }
+                refining = nil
+                refine()
+            }
+        }
+
+        private nonisolated static func node(_ solid: TerrainTile.Part, _ clear: TerrainTile.Part, _ paints: Paints) -> SCNNode {
             let node = SCNNode()
-            for (part, isClear) in [(tile.solid, false), (tile.clear, true)] where !part.indices.isEmpty {
+            for (part, isClear) in [(solid, false), (clear, true)] where !part.indices.isEmpty {
                 let data = part.vertices.withUnsafeBytes { Data($0) }, stride = MemoryLayout<TerrainTile.Vertex>.stride
-                let sources = [
+                var sources = [
                     SCNGeometrySource(data: data, semantic: .vertex, vectorCount: part.vertices.count, usesFloatComponents: true,
                                       componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0, dataStride: stride),
                     SCNGeometrySource(data: data, semantic: .color, vectorCount: part.vertices.count, usesFloatComponents: true,
                                       componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 12, dataStride: stride),
                 ]
+                if !part.uvs.isEmpty {
+                    sources.append(SCNGeometrySource(data: part.uvs.withUnsafeBytes { Data($0) }, semantic: .texcoord, vectorCount: part.uvs.count, usesFloatComponents: true,
+                                                     componentsPerVector: 2, bytesPerComponent: 4, dataOffset: 0, dataStride: 8))
+                }
                 let geometry = SCNGeometry(sources: sources, elements: [SCNGeometryElement(indices: part.indices, primitiveType: .triangles)])
-                geometry.materials = [isClear ? clear : solid]
+                geometry.materials = [isClear ? paints.clear : paints.solid]
                 let child = SCNNode(geometry: geometry)
                 child.renderingOrder = isClear ? 1 : 0
                 node.addChildNode(child)
@@ -279,19 +366,44 @@ struct TerrainView: UIViewRepresentable {
             return node
         }
 
-        // One of each for all tiles, and never changed after this.
-        private nonisolated(unsafe) static let solid = material(isClear: false)
-        private nonisolated(unsafe) static let clear = material(isClear: true)
-
-        private nonisolated static func material(isClear: Bool) -> SCNMaterial {
+        /// One of each is used for all tiles, or for all that share a texture.
+        private static func material(isClear: Bool, texture: UIImage? = nil) -> SCNMaterial {
             let material = SCNMaterial()
             material.lightingModel = .constant
-            // SceneKit works in linear light.
-            material.shaderModifiers = [.geometry: "_geometry.color.rgb = pow(_geometry.color.rgb, float3(2.2));"]
+            if let texture {
+                material.diffuse.contents = texture
+                material.diffuse.magnificationFilter = .nearest
+                material.diffuse.minificationFilter = .nearest
+                material.diffuse.mipFilter = .none
+                material.isDoubleSided = true // plants are flat
+            } else if isClear { material.transparency = 0.55 }
+            // SceneKit works in linear light. The ground fades into the background far from the middle.
+            material.shaderModifiers = [.geometry: """
+                #pragma arguments
+                float3 middle;
+                float2 fade;
+                #pragma varyings
+                float gone;
+                #pragma body
+                _geometry.color.rgb = pow(_geometry.color.rgb, float3(2.2));
+                float3 spot = (scn_node.modelTransform * _geometry.position).xyz;
+                out.gone = smoothstep(fade.x, fade.y, distance(spot.xz, middle.xz));
+                """, .fragment: """
+                #pragma varyings
+                float gone;
+                #pragma body
+                \(texture != nil && !isClear ? "if (_output.color.a < 0.5) { discard_fragment(); }" : "")
+                \(isClear ? "_output.color *= 1.0 - in.gone;" : "_output.color.rgb = mix(_output.color.rgb, float3(0.01), in.gone);")
+                """]
             material.blendMode = isClear ? .alpha : .replace
-            material.transparency = isClear ? 0.55 : 1
             material.writesToDepthBuffer = !isClear
             return material
+        }
+
+        /// Tells a material where the middle of the screen is, for the fading.
+        private func light(_ material: SCNMaterial) {
+            material.setValue(SCNVector3(target), forKey: "middle")
+            material.setValue(CGPoint(x: CGFloat(fade.x), y: CGFloat(fade.y)), forKey: "fade")
         }
 
         // ---- The ground ----
@@ -406,7 +518,10 @@ struct TerrainView: UIViewRepresentable {
             }
         }
 
-        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { other.view === gesture.view }
+
+        /// Moving the map to the right must not also go back to the page before.
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { other.view !== gesture.view }
 
         /// Two fingers tilt only if they start straight up or down. Otherwise they zoom or turn.
         func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {

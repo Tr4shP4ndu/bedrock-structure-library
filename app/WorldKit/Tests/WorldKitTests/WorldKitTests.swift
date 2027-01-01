@@ -211,7 +211,14 @@ private func build(_ size: Vec, _ blocks: [(String, [NBT.Field])], entities: [In
 func terrainMatchesTheMap() throws {
     let world = try World(folder: URL(filePath: ProcessInfo.processInfo.environment["TEST_WORLD_FOLDER"]!))
     let (x, z, dimension) = world.start, terrain = Terrain(world: world, dimension: dimension) { _ in [0.5, 0.5, 0.5] }
-    var tiles = 0, quads = 0, slowest = 0.0
+    var tiles = 0, quads = 0, slowest = 0.0, detail = 0.0, detailQuads = 0, kinds: Set<BlockVariant> = []
+    // Six sides as made by the engine, which runs toward negative x.
+    let cubeNumbers: [Float] = (0..<6).flatMap { side -> [Float] in
+        let axis = side / 2, edge: Float = side % 2 == 0 ? 16 : 0
+        var normal: [Float] = [0, 0, 0]
+        normal[axis] = edge == 0 ? -1 : 1
+        return [0] + normal + [[0, 0], [16, 0], [16, 16], [0, 16]].flatMap { (c: [Float]) -> [Float] in var p = c; p.insert(edge, at: axis); return p + [0, 0] }
+    }
     let begin = Date.now
     for tz in z >> 5 - 6 ... z >> 5 + 6 {
         for tx in x >> 5 - 6 ... x >> 5 + 6 {
@@ -224,6 +231,15 @@ func terrainMatchesTheMap() throws {
                 #expect(part.indices.allSatisfy { Int($0) < part.vertices.count })
                 #expect(part.vertices.allSatisfy { (0...32).contains($0.x) && (0...32).contains($0.z) })
             }
+            let before = Date.now, blocks = try #require(terrain.blocks(TerrainKey(x: tx, z: tz)))
+            #expect(!blocks.kinds.contains { $0.state.isAir })
+            kinds.formUnion(blocks.kinds)
+            // A whole cube for every kind: no fewer faces than can be seen from above.
+            let cube = BlockModels(numbers: [cubeNumbers]), drawn = blocks.drawn(cube, ids: blocks.kinds.map { _ in 0 })
+            detail += Date.now.timeIntervalSince(before)
+            detailQuads += drawn.solid.indices.count / 6
+            #expect(drawn.solid.indices.count / 6 >= tile.heights.count { $0 != .min })
+            #expect(drawn.solid.uvs.count == drawn.solid.vertices.count)
             // Never above the map's highest block. Lower only where the map shows small plants.
             for c in 0..<4 {
                 let chunk = ChunkPosition(x: tx * 2 + c % 2, z: tz * 2 + c / 2)
@@ -235,6 +251,6 @@ func terrainMatchesTheMap() throws {
             }
         }
     }
-    print("TERRAIN", tiles, "tiles", quads / max(tiles, 1), "faces each", Date.now.timeIntervalSince(begin), "s with checks, slowest", slowest)
+    print("TERRAIN", tiles, "tiles", quads / max(tiles, 1), "faces each", Date.now.timeIntervalSince(begin), "s with checks, slowest", slowest, "detail", detail / Double(max(tiles, 1)), "s and", detailQuads / max(tiles, 1), "faces each,", kinds.count, "kinds")
     #expect(tiles > 0)
 }
