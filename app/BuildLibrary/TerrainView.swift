@@ -84,6 +84,8 @@ struct TerrainView: UIViewRepresentable {
         private struct Tile {
             let node: SCNNode?
             let heights: [Int16]
+            /// The heights that have blocks. Without a node, those were too far off the screen to keep.
+            let range: ClosedRange<Int>?
             /// With real models and textures, shown in place of `node`.
             var detail: SCNNode?
         }
@@ -99,11 +101,12 @@ struct TerrainView: UIViewRepresentable {
         private var wanted: [TerrainKey] = []
         private var loading: Set<TerrainKey> = []
         private var generation = 0
-        private var lastLoad: (key: TerrainKey, radius: Double)?
+        private var lastLoad: Loaded?
+        private struct Loaded: Equatable { let key: TerrainKey, radius: Double, yaw: Float, pitch: Float }
         /// Positions are kept small, because numbers far from 0 are less exact.
         private var origin: TerrainKey
-        /// The height the middle of the screen is at. Nil until the ground there is known.
-        private var focus: Float?
+        /// The height the middle of the screen is at.
+        private var focus: Float = 64
         /// The place last set here. A different one comes from a menu, such as Go to Player.
         private var place: CGPoint
         private var clock: CADisplayLink?
@@ -125,6 +128,11 @@ struct TerrainView: UIViewRepresentable {
             lens.zFar = 4000
             eye.camera = lens
             scene.rootNode.addChildNode(eye)
+            findGround()
+        }
+
+        private func findGround() {
+            focus = Float((terrain.ground(x: Int(place.x.rounded(.down)), z: Int(place.y.rounded(.down))) ?? 63) + 1)
         }
 
         private static func terrain(_ model: MapModel) -> Terrain {
@@ -167,11 +175,13 @@ struct TerrainView: UIViewRepresentable {
                 dimension = model.dimension
                 terrain = Self.terrain(model)
                 forget()
+                place = model.center
+                findGround()
             }
             if model.center != place {
                 place = model.center
-                focus = nil
-                speed = .zero
+                stopSliding()
+                findGround()
             }
             let here = Self.key(place)
             if abs(here.x - origin.x) > 256 || abs(here.z - origin.z) > 256 {
@@ -189,7 +199,6 @@ struct TerrainView: UIViewRepresentable {
             tiles = [:]
             loading = []
             lastLoad = nil
-            focus = nil
         }
 
         private func position(_ key: TerrainKey) -> SIMD3<Float> {
@@ -203,7 +212,7 @@ struct TerrainView: UIViewRepresentable {
         /// Where the middle of the screen is.
         private var target: SIMD3<Float> {
             let size = Double(TerrainTile.size)
-            return [Float(place.x - Double(origin.x) * size), focus ?? 64, Float(place.y - Double(origin.z) * size)]
+            return [Float(place.x - Double(origin.x) * size), focus, Float(place.y - Double(origin.z) * size)]
         }
 
         /// Keeps the zoom where the loaded part fills a good part of the screen.
@@ -214,7 +223,6 @@ struct TerrainView: UIViewRepresentable {
 
         private func look() {
             guard let view, view.bounds.height > 0 else { return }
-            if focus == nil, let height = height(atX: place.x, z: place.y) { focus = height }
             let scale = allowed(model.scale)
             if scale != model.scale {
                 // Not now, because SwiftUI may be drawing.
@@ -235,31 +243,57 @@ struct TerrainView: UIViewRepresentable {
 
         // ---- Loading ----
 
+        // Without perspective, all blocks on one line away from the eye are at the same place on the screen. So distances are measured
+        // where those lines reach one fixed height. That way nothing changes when the middle of the screen turns out to be higher or lower.
+
+        /// How far a line of sight moves sideways for each block it goes down.
+        private var slope: SIMD2<Double> { SIMD2(Double(front.x), Double(front.z)) / Double(sin(camera.pitch)) }
+        private var middle: SIMD2<Double> { SIMD2(place.x, place.y) + slope * Double(focus - 64) }
+
+        /// How far the closest part of a tile is from the middle of the screen. Without `range`, its blocks could be at any height.
+        private func away(_ key: TerrainKey, _ range: ClosedRange<Int>?) -> Double {
+            let range = range ?? (dimension == .overworld ? -64...319 : dimension == .nether ? 0...100 : 0...255)
+            let center = SIMD2(Double(key.x) + 0.5, Double(key.z) + 0.5) * Double(TerrainTile.size) - middle
+            let low = center + slope * Double(range.lowerBound - 64), along = slope * Double(range.count)
+            let length = (along * along).sum(), t = length > 0 ? min(max(-(low * along).sum() / length, 0), 1) : 0
+            let closest = low + along * t
+            return max(0, hypot(closest.x, closest.y) - Double(TerrainTile.size) * 0.71)
+        }
+
         /// Loads what the screen can show, closest to the middle first, and lets go of what is far away.
         private func load(_ scale: Double, _ size: CGSize) {
-            // Hills far below or above the middle can still be on the screen, so a bit more than the ground needs.
-            let needed = hypot(size.width / 2, size.height / 2 / Double(sin(camera.pitch))) / scale + 64
-            let radius = (min(needed, Double(distance.rawValue)) / 32).rounded(.up) * 32
-            let middle = Self.key(place)
-            if let lastLoad, lastLoad.key == middle, lastLoad.radius == radius { return }
-            lastLoad = (middle, radius)
-            fade = [Float(radius) * 0.75, Float(radius) - 20]
-            func away(_ key: TerrainKey) -> Double { hypot(Double(key.x - middle.x), Double(key.z - middle.z)) * Double(TerrainTile.size) }
+            let corner = hypot(size.width / 2, size.height / 2 / Double(sin(camera.pitch))) / scale
+            // Zoomed in, the fading starts just off the screen. It follows the zoom smoothly, and what is loaded goes a bit further.
+            let end = min(corner / 0.8, Double(distance.rawValue) - 20)
+            fade = [Float(end * 0.8), Float(end)]
+            let radius = (min(end * 1.25, Double(distance.rawValue)) / 32).rounded(.up) * 32, middle = middle
+            let now = Loaded(key: Self.key(CGPoint(x: middle.x, y: middle.y)), radius: radius, yaw: (camera.yaw * 10).rounded(), pitch: (camera.pitch * 20).rounded())
+            if now == lastLoad { return }
+            lastLoad = now
             // Keeps some extra, so small moves back and forth cost nothing.
-            for (key, tile) in tiles where away(key) > Double(distance.rawValue) + 96 {
+            for (key, tile) in tiles where away(key, tile.range) > Double(distance.rawValue) + 128 {
                 tile.node?.removeFromParentNode()
                 tile.detail?.removeFromParentNode()
                 tiles[key] = nil
             }
-            let steps = Int(radius) / TerrainTile.size
-            wanted = (-steps...steps).flatMap { z in (-steps...steps).map { TerrainKey(x: middle.x + $0, z: middle.z + z) } }
-                .filter { away($0) <= radius && tiles[$0] == nil && !loading.contains($0) }
-                .sorted { away($0) > away($1) }
+            // Every tile with a block that could be in the circle, however high or low.
+            let ends = [-64.0, 320].map { middle - slope * ($0 - 64) }, tile = Double(TerrainTile.size)
+            func span(_ i: Int) -> ClosedRange<Int> {
+                Int(((min(ends[0][i], ends[1][i]) - radius) / tile).rounded(.down))...Int(((max(ends[0][i], ends[1][i]) + radius) / tile).rounded(.down))
+            }
+            func order(_ key: TerrainKey) -> Double { hypot((Double(key.x) + 0.5) * tile - place.x, (Double(key.z) + 0.5) * tile - place.y) }
+            wanted = span(1).flatMap { z in span(0).map { TerrainKey(x: $0, z: z) } }
+                .filter { key in
+                    if loading.contains(key) { return false }
+                    guard let known = tiles[key] else { return away(key, nil) <= radius }
+                    return known.node == nil && known.range.map { away(key, $0) <= radius } == true
+                }
+                .sorted { order($0) > order($1) }
             while loading.count < 4, startNext() {}
         }
 
         /// Made away from the main thread, and then only used on it.
-        private struct Made: @unchecked Sendable { let node: SCNNode?; let heights: [Int16] }
+        private struct Made: @unchecked Sendable { let node: SCNNode?; var heights: [Int16] = []; var range: ClosedRange<Int>? }
 
         private func startNext() -> Bool {
             guard let key = wanted.popLast() else { return false }
@@ -267,17 +301,18 @@ struct TerrainView: UIViewRepresentable {
             let (terrain, generation, paints) = (terrain, generation, Paints(solid: solid, clear: clear))
             Task { [weak self] in
                 let made = await Task.detached(priority: .userInitiated) { () -> Made in
-                    guard let tile = terrain.tile(key) else { return Made(node: nil, heights: []) }
-                    return Made(node: Self.node(tile.solid, tile.clear, paints), heights: tile.heights)
+                    guard let tile = terrain.tile(key) else { return Made(node: nil) }
+                    return Made(node: Self.node(tile.solid, tile.clear, paints), heights: tile.heights, range: tile.range)
                 }.value
                 guard let self, generation == self.generation else { return }
                 loading.remove(key)
-                tiles[key] = Tile(node: made.node, heights: made.heights)
-                if let node = made.node {
+                // A build high up or deep down can be far off the screen, even if it is close by.
+                let isNear = made.range.map { self.away(key, $0) <= Double(self.distance.rawValue) + 96 } ?? false
+                tiles[key] = Tile(node: isNear ? made.node : nil, heights: made.heights, range: made.range)
+                if isNear, let node = made.node {
                     node.simdPosition = position(key)
                     scene.rootNode.addChildNode(node)
                 }
-                if focus == nil, key == Self.key(place) { look() }
                 _ = startNext()
                 refine()
             }
@@ -288,21 +323,24 @@ struct TerrainView: UIViewRepresentable {
 
         /// Shared by many tiles. Only changed on the main thread.
         private struct Paints: @unchecked Sendable { let solid: SCNMaterial, clear: SCNMaterial }
-        private static let detailReach = 176.0
+        private static let detailReach = 208.0
 
         /// Draws the closest tiles with real models, a few at a time, and takes those away again that aren't needed.
         private func refine() {
-            func away(_ key: TerrainKey) -> Double {
-                hypot((Double(key.x) + 0.5) * 32 - place.x, (Double(key.z) + 0.5) * 32 - place.y)
-            }
-            for (key, tile) in tiles where tile.detail != nil && (!isClose || away(key) > Self.detailReach + 64) {
-                tile.detail?.removeFromParentNode()
-                tile.node?.isHidden = false
-                tiles[key]?.detail = nil
+            for (key, tile) in tiles {
+                guard let detail = tile.detail else { continue }
+                if away(key, tile.range) > Self.detailReach + 64 {
+                    detail.removeFromParentNode()
+                    tile.node?.isHidden = false
+                    tiles[key]?.detail = nil
+                } else if detail.isHidden == isClose { // kept while zoomed out, to have it back at once
+                    detail.isHidden = !isClose
+                    tile.node?.isHidden = isClose
+                }
             }
             guard isClose, refining == nil, Date.now > retryAt else { return }
             let reach = min(Self.detailReach, Double(fade.y))
-            let next = tiles.filter { $1.node != nil && $1.detail == nil && away($0) < reach }.keys.sorted { away($0) < away($1) }.prefix(10)
+            let next = tiles.filter { $1.node != nil && $1.detail == nil && away($0, $1.range) < reach }.sorted { away($0.key, $0.value.range) < away($1.key, $1.value.range) }.prefix(10).map(\.key)
             if next.isEmpty { return }
             let (terrain, generation) = (terrain, generation)
             refining = Task { [weak self] in
@@ -326,16 +364,17 @@ struct TerrainView: UIViewRepresentable {
                 let paint = Paints(solid: paints!.solid, clear: paints!.clear), places_ = places
                 for (key, blocks) in found {
                     let made = await Task.detached(priority: .userInitiated) { () -> Made in
-                        guard let blocks else { return Made(node: SCNNode(), heights: []) }
+                        guard let blocks else { return Made(node: SCNNode()) }
                         let parts = blocks.drawn(models.shapes, ids: blocks.kinds.map { models.ids[places_[$0]!] })
-                        return Made(node: Self.node(parts.solid, parts.clear, paint), heights: [])
+                        return Made(node: Self.node(parts.solid, parts.clear, paint))
                     }.value
                     guard generation == self.generation, !Task.isCancelled else { return }
                     // It may have been let go in the meantime.
-                    guard isClose, let node = made.node, tiles[key] != nil else { continue }
+                    guard let node = made.node, tiles[key]?.node != nil else { continue }
                     node.simdPosition = position(key)
                     scene.rootNode.addChildNode(node)
-                    tiles[key]?.node?.isHidden = true
+                    node.isHidden = !isClose
+                    tiles[key]?.node?.isHidden = isClose
                     tiles[key]?.detail = node
                 }
                 refining = nil
@@ -382,12 +421,13 @@ struct TerrainView: UIViewRepresentable {
                 #pragma arguments
                 float3 middle;
                 float2 fade;
+                float2 slope;
                 #pragma varyings
                 float gone;
                 #pragma body
                 _geometry.color.rgb = pow(_geometry.color.rgb, float3(2.2));
                 float3 spot = (scn_node.modelTransform * _geometry.position).xyz;
-                out.gone = smoothstep(fade.x, fade.y, distance(spot.xz, middle.xz));
+                out.gone = smoothstep(fade.x, fade.y, distance(spot.xz + slope * (spot.y - 64.0), middle.xz));
                 """, .fragment: """
                 #pragma varyings
                 float gone;
@@ -402,7 +442,9 @@ struct TerrainView: UIViewRepresentable {
 
         /// Tells a material where the middle of the screen is, for the fading.
         private func light(_ material: SCNMaterial) {
-            material.setValue(SCNVector3(target), forKey: "middle")
+            let middle = middle, size = Double(TerrainTile.size)
+            material.setValue(SCNVector3(middle.x - Double(origin.x) * size, 0, middle.y - Double(origin.z) * size), forKey: "middle")
+            material.setValue(CGPoint(x: slope.x, y: slope.y), forKey: "slope")
             material.setValue(CGPoint(x: CGFloat(fade.x), y: CGFloat(fade.y)), forKey: "fade")
         }
 
@@ -419,14 +461,13 @@ struct TerrainView: UIViewRepresentable {
         /// Takes the block that is really in the middle of the screen as the new place. Nothing moves on the screen,
         /// but turning goes around that block, and the 2D map opens exactly there.
         private func settle() {
-            guard let focus else { return }
             let front = front
             var t = (focus - 330) / sin(camera.pitch) // where the line is at the top of the world
             let end = (focus + 70) / sin(camera.pitch)
             while t < end {
                 let x = place.x + Double(front.x * t), z = place.y + Double(front.z * t), y = focus + front.y * t
                 if let ground = height(atX: x, z: z), y <= ground {
-                    self.focus = y
+                    focus = y
                     go(to: CGPoint(x: x, y: z))
                     return
                 }
@@ -511,7 +552,7 @@ struct TerrainView: UIViewRepresentable {
             switch pan.state {
             case .began: isTilting = true; stopSliding(); settle()
             case .changed:
-                camera.pitch = min(max(camera.pitch + Float(pan.translation(in: view).y) * 0.005, 0.35), .pi / 2)
+                camera.pitch = min(max(camera.pitch + Float(pan.translation(in: view).y) * 0.005, 0.5), .pi / 2)
                 pan.setTranslation(.zero, in: view)
                 look()
             default: isTilting = false

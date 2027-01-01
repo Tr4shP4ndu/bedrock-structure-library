@@ -27,6 +27,8 @@ public struct TerrainTile: Sendable {
     public internal(set) var clear = Part()
     /// The highest block of each column by `z * size + x`, or `Int16.min` where there is none.
     public internal(set) var heights = [Int16](repeating: .min, count: size * size)
+    /// The lowest and highest block that is drawn. Nil if there are none.
+    public internal(set) var range: ClosedRange<Int>?
 }
 
 /// The blocks of one tile, ready to be drawn with real models once those are made.
@@ -210,12 +212,31 @@ public final class Terrain: @unchecked Sendable { // The tables are only used in
         return area
     }
 
+    /// The height of the ground at a place, or of the closest ground within about 100 blocks.
+    public func ground(x: Int, z: Int) -> Int? {
+        for reach in 0...6 {
+            var best: (away: Int, height: Int)?
+            for cz in z >> 4 - reach ... z >> 4 + reach {
+                for cx in x >> 4 - reach ... x >> 4 + reach where max(abs(cx - x >> 4), abs(cz - z >> 4)) == reach {
+                    guard let heights = chunk(cx, cz)?.heights else { continue }
+                    for i in 0..<256 where heights[i] != .min {
+                        let dx = cx * 16 + i % 16 - x, dz = cz * 16 + i / 16 - z, away = dx * dx + dz * dz
+                        if away < best?.away ?? .max { best = (away, heights[i]) }
+                    }
+                }
+            }
+            if let best { return best.height }
+        }
+        return nil
+    }
+
     /// Builds one tile with simple colored shapes, or returns nil where nothing was ever generated.
     public func tile(_ key: TerrainKey) -> TerrainTile? {
         guard var area = area(key, isDetailed: false) else { return nil }
         let size = TerrainTile.size, tall = area.tall, low = area.low, layer = (size + 2) * tall
         var tile = TerrainTile()
         tile.heights = area.heights
+        if tall > 0 { tile.range = low...low + tall - 3 }
         let (looks, simple) = lock.withLock { (looks, simple) }
         for i in area.blocks.indices { area.blocks[i] = simple[Int(area.blocks[i])] }
         let steps = [tall, -tall, 1, -1, layer, -layer]

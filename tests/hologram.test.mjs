@@ -295,3 +295,14 @@ test("touching blocks have no gaps between them, and only the outside is smaller
   near(range(glass, 0)[0], range(stone, 0)[1]);
   assert.ok(stone.uv.west && !glass.uv.east);
 });
+
+test("repeats the edge of each tile, so that no lines show between blocks", async () => {
+  const wide = new Palette(undefined, { isSolid: true, gap: 2 }), plain = new Palette(undefined, { isSolid: true });
+  const place = ["stone", "gold_block"].map((id) => [wide, plain].map((colors) => colors.part(b(id), "up", [0, 0, 0, 16, 16, 16])));
+  assert.deepEqual(place, [[[2, 2, 18, 18], [0, 0, 16, 16]], [[22, 2, 38, 18], [16, 0, 32, 16]]]);
+  const { width, height, pixels } = await wide.pixels(), at = (x, y) => [...pixels.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)];
+  assert.deepEqual([width, height], [320, 20]);
+  assert.deepEqual([at(0, 0), at(19, 19)], [at(10, 10), at(10, 10)]);
+  assert.deepEqual([at(20, 0), at(39, 19)], [at(30, 10), at(30, 10)]);
+  assert.notDeepEqual(at(19, 10), at(20, 10));
+});

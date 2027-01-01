@@ -38,7 +38,7 @@ const loadTextures = async () => (textures ??= await Textures.load(getFile).catc
 async function models(row, near) {
   const { palette, layers: [blocks] } = await readStructure(fromBase64(row));
   const found = await loadTextures();
-  const colors = new Palette(found, { alpha: 1, isSolid: true });
+  const colors = new Palette(found, { alpha: 1, isSolid: true, gap: 2 });
   const made = near.map((around, i) => facesOf(palette[blocks[i]], (x, y, z) => palette[blocks[around.find((n) => n[0] === x && n[1] === y && n[2] === z)?.[3] ?? -1]], colors));
   const picture = await colors.pixels();
   const { width, height } = picture;

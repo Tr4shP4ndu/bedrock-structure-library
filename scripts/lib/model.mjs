@@ -136,11 +136,12 @@ export class Palette {
   /** Textures to take from the game, so they follow the player's texture packs, with the height of each for a width of 16. @type {Map<string, number>} */
   own = new Map();
 
-  /** @param {Textures} [textures] @param {{ alpha?: number, isSolid?: boolean }} [look] how solid textures are, and whether plain colors can be seen through */
-  constructor(textures, { alpha = ALPHA, isSolid = false } = {}) {
+  /** @param {Textures} [textures] @param {{ alpha?: number, isSolid?: boolean, gap?: number }} [look] how solid textures are, and whether plain colors can be seen through, and how many pixels to repeat around each tile, for where edges would show the tile beside it */
+  constructor(textures, { alpha = ALPHA, isSolid = false, gap = 0 } = {}) {
     this.textures = textures;
     this.alpha = alpha;
     this.isSolid = isSolid;
+    this.gap = gap;
   }
 
   /** @param {{ color: string, skin?: Skin }} tile */
@@ -148,7 +149,13 @@ export class Palette {
     const key = JSON.stringify(tile.skin ?? tile.color);
     const n = this.#tiles.get(key)?.n ?? this.#tiles.size;
     if (n === this.#tiles.size) this.#tiles.set(key, { ...tile, n });
-    return [(n % ACROSS) * TILE, Math.floor(n / ACROSS) * TILE];
+    return this.#corner(n);
+  }
+
+  /** Where a tile starts in the picture. @param {number} n */
+  #corner(n) {
+    const step = TILE + 2 * this.gap;
+    return [(n % ACROSS) * step + this.gap, Math.floor(n / ACROSS) * step + this.gap];
   }
 
   /** @param {BlockData} block @param {string} face @param {string} [facing] @param {Look} [look] */
@@ -192,7 +199,10 @@ export class Palette {
     return uses;
   }
 
-  get size() { return [ACROSS * TILE, Math.max(1, Math.ceil(this.#tiles.size / ACROSS)) * TILE]; }
+  get size() {
+    const step = TILE + 2 * this.gap;
+    return [ACROSS * step, Math.max(1, Math.ceil(this.#tiles.size / ACROSS)) * step];
+  }
 
   /** @returns {Promise<Picture>} */
   async pixels() {
@@ -201,9 +211,10 @@ export class Palette {
     await Promise.all([...this.#tiles.values()].map(async ({ color, skin, n }) => {
       const drawn = skin && (await this.textures?.draw(skin).catch(() => undefined)); // a picture that can't be read becomes a plain color
       const rgb = [0, 2, 4].map((i) => parseInt(color.slice(i, i + 2), 16));
-      for (let y = 0; y < TILE; y++) {
-        for (let x = 0; x < TILE; x++) {
-          const at = ((Math.floor(n / ACROSS) * TILE + y) * w + (n % ACROSS) * TILE + x) * 4;
+      const [left, top] = this.#corner(n), inside = (/** @type {number} */ i) => Math.min(Math.max(i, 0), TILE - 1);
+      for (let row = -this.gap; row < TILE + this.gap; row++) {
+        for (let column = -this.gap; column < TILE + this.gap; column++) {
+          const x = inside(column), y = inside(row), at = ((top + row) * w + left + column) * 4;
           if (drawn) {
             const from = (y * TILE + x) * 4;
             pixels.set([...drawn.subarray(from, from + 3), Math.round(drawn[from + 3] * this.alpha)], at);
