@@ -1,13 +1,15 @@
 // The Free Camera: the player stays where they are, while the view circles a block that flies around and builds.
-import { BlockPermutation, ButtonState, EntityAttachPoint, InputButton, InputPermissionCategory, system, world } from "@minecraft/server";
+// It uses the free camera and not the orbit camera, because that one jumps inside the blocks it can't see through.
+import { BlockPermutation, ButtonState, EasingType, EntitySwingSource, InputButton, InputPermissionCategory, system, world } from "@minecraft/server";
 import { EMPTY, compare, itemCount, mustPlaceByHand, turnBlock } from "./blocks.js";
 import { prettyName } from "./build.js";
 import { hasPetNear } from "./helpers.js";
 import { buildsForFree, countInventory, giveItems, takeItems, usableItem } from "./items.js";
 import { getLoadedBlock } from "./plan.js";
+import { frontOf, nextTurn } from "./turning.js";
 
 /** @import { Dimension, Entity, Player, Vector3 } from "@minecraft/server" */
-/** @import { BlockData } from "./blocks.js" */
+/** @import { BlockData, States } from "./blocks.js" */
 /** @import { Region } from "./region.js" */
 /** @typedef {{ block: BlockData, item: string, count: number, isFree: boolean }} Placed */
 /**
@@ -17,20 +19,25 @@ import { getLoadedBlock } from "./plan.js";
  * @property {number} slot the hotbar slot of the tool, which stays in hand so that every tap is noticed
  * @property {Vector3} at the middle of the flying block
  * @property {Vector3} speed blocks per tick
- * @property {Entity} focus what the camera circles; it glides
  * @property {Entity} cursor shows the block that a tap is for
  * @property {Vector3} home where the player stands
  * @property {string} [item] the item that is placed
+ * @property {BlockData} [block] the block it makes, turned the way the player wants
  * @property {Map<string, Placed>} placed
  * @property {boolean} waitsForSneak the player was sneaking already, so that doesn't count as going down yet
  * @property {{ Jump: number, Sneak: number }} pressed when each button was last pressed
  * @property {number} lastTap
+ * @property {number} lastTurn
  * @property {string} [note]
  * @property {number} noteUntil
  */
 
 export const CAMERA = "slib:camera";
-const CURSOR = "slib:cursor", FOCUS = "slib:focus";
+const CURSOR = "slib:cursor";
+const TURNS = "slib:turns"; // how the player last turned each kind of block
+const MAX_TURNS = 100;
+const DISTANCE = 8; // from the camera to the block
+const FRONTS = ["", "down", "up", "north", "south", "west", "east"]; // the values of slib:facing
 const IN_CAMERA = "slib:inCamera";
 const RANGE = 24; // blocks around the starting point
 const FAR = 48; // from the player, because things further away may not be loaded
@@ -76,13 +83,24 @@ function isBlockItem(id) {
   }
 }
 
-/** The block an item makes, turned to go with the view. Undefined if it can't be built like this. @param {string} id @param {number} yaw @returns {BlockData | undefined} */
-function blockFor(id, yaw) {
+/** How the player last turned each kind of block. @param {Player} player @returns {Record<string, States>} */
+const savedTurns = (player) => JSON.parse(String(player.getDynamicProperty(TURNS) ?? "{}"));
+
+/** @param {Player} player @param {BlockData} block */
+function saveTurn(player, { id, states }) {
+  const { [id]: _, ...others } = savedTurns(player);
+  player.setDynamicProperty(TURNS, JSON.stringify(Object.fromEntries([...Object.entries(others).slice(1 - MAX_TURNS), [id, states]])));
+}
+
+/** The block an item makes, turned like the last time, or else to go with the view. Undefined if it can't be built like this. @param {Player} player @param {string} id @returns {BlockData | undefined} */
+function blockFor(player, id) {
   const states = BlockPermutation.resolve(id).getAllStates();
   const block = { id, states };
   if (id.startsWith("slib:") || mustPlaceByHand(block) || ("upper_block_bit" in states && !id.endsWith("carpet"))) return undefined;
   if ("persistent_bit" in states) states.persistent_bit = true; // leaves placed by a player don't wither
-  return turnBlock(block, ((Math.round(yaw / 90) % 4) + 4) % 4) ?? block;
+  const saved = savedTurns(player)[id];
+  if (saved) return { id, states: { ...states, ...saved } };
+  return turnBlock(block, ((Math.round(player.getRotation().y / 90) % 4) + 4) % 4) ?? block;
 }
 
 /** @param {Player} player */
@@ -96,7 +114,7 @@ function release(player) {
 function leave(player, why) {
   const session = sessions.get(player.id);
   sessions.delete(player.id);
-  for (const entity of [session?.focus, session?.cursor]) if (entity?.isValid) entity.remove();
+  if (session?.cursor.isValid) session.cursor.remove();
   if (!player.isValid) return;
   release(player);
   tell(player, why ?? "§bBack to normal");
@@ -127,26 +145,52 @@ export function startCamera(player, { at, region }) {
   for (const k of AXES) middle[k] = Math.min(limits.max[k], Math.max(limits.min[k], first[k])) + 0.5;
 
   const { dimension } = player;
-  const focus = dimension.spawnEntity(FOCUS, middle);
   const cursor = dimension.spawnEntity(CURSOR, { ...middle, y: middle.y - 0.5 });
   /** @type {Session} */
   const session = {
-    dimension, region: limits, slot, at: middle, speed: { x: 0, y: 0, z: 0 }, focus, cursor, home, placed: new Map(),
-    item: others.map((i) => usableItem(player, i)?.typeId).find((id) => isBlockItem(id) && blockFor(String(id), 0)),
-    waitsForSneak: player.isSneaking, pressed: { Jump: -100, Sneak: -100 }, lastTap: system.currentTick, noteUntil: 0,
+    dimension, region: limits, slot, at: middle, speed: { x: 0, y: 0, z: 0 }, cursor, home, placed: new Map(),
+    waitsForSneak: player.isSneaking, pressed: { Jump: -100, Sneak: -100 }, lastTap: system.currentTick, lastTurn: -100, noteUntil: 0,
   };
+  session.item = others.map((i) => usableItem(player, i)?.typeId).find((id) => isBlockItem(id) && blockFor(player, String(id)));
+  session.block = session.item ? blockFor(player, session.item) : undefined;
   sessions.set(player.id, session);
   try {
     player.setDynamicProperty(IN_CAMERA, true);
     for (const category of LOCKED) player.inputPermissions.setPermissionCategory(category, false);
-    player.camera.setCamera("minecraft:follow_orbit");
-    player.camera.attachToEntity({ entity: focus, locator: EntityAttachPoint.Feet });
+    aimCamera(player, session);
   } catch (e) {
     leave(player);
     throw e;
   }
   player.playSound("random.orb");
-  player.sendMessage("§bFree Camera:§r fly with the joystick, hold jump to go up, and sneak to go down. Pick a block in your hotbar and tap to place it. Tap a block you placed to take it away. §ePick an empty slot or a tool to leave.");
+  player.sendMessage("§bFree Camera:§r fly with the joystick, hold jump to go up, and sneak to go down. Pick a block in your hotbar and tap to place it. The attack button turns it, and so does picking it again. Tap a block you placed to take it away. §ePick an empty slot or a tool to leave.");
+}
+
+/** Looks at the flying block from wherever the player turns to. The short glide fills in the frames between two ticks. @param {Player} player @param {Session} session */
+function aimCamera(player, { at }) {
+  const rotation = player.getRotation(), yaw = (rotation.y * Math.PI) / 180, pitch = (rotation.x * Math.PI) / 180;
+  const look = { x: -Math.sin(yaw) * Math.cos(pitch), y: -Math.sin(pitch), z: Math.cos(yaw) * Math.cos(pitch) };
+  player.camera.setCamera("minecraft:free", {
+    location: { x: at.x - look.x * DISTANCE, y: at.y - look.y * DISTANCE, z: at.z - look.z * DISTANCE },
+    rotation, easeOptions: { easeTime: 0.1, easeType: EasingType.Linear },
+  });
+}
+
+/** Turns the block that is placed next, or the one that is here if it was placed by this player. @param {Player} player @param {Session} session */
+function turn(player, session) {
+  const cell = cellOf(session.at), placed = lookAt(session, cell) === LOOKS.ours ? session.placed.get(keyOf(cell)) : undefined;
+  const block = placed?.block ?? session.block;
+  if (!block) return note(session, "§bPick a block in your hotbar first");
+  const next = nextTurn(block);
+  if (!next) return note(session, `§e${prettyName(block.id)} looks the same from every side`);
+  if (placed) {
+    getLoadedBlock(session.dimension, cell)?.setPermutation(BlockPermutation.resolve(block.id, /** @type {any} */ (next.block.states)));
+    placed.block = next.block;
+  }
+  if (session.block?.id === block.id) session.block = next.block;
+  saveTurn(player, next.block);
+  player.playSound("random.click");
+  note(session, `§b${prettyName(block.id)}  §7Turned, ${next.number} of ${next.of}`);
 }
 
 /** @param {Dimension} dimension */
@@ -201,9 +245,11 @@ function pickSlot(player, session) {
   }
   player.selectedSlotIndex = session.slot;
   if (!usableItem(player, slot)) note(session, "§eBlocks with a name are never used");
-  else if (!blockFor(id, 0)) note(session, `§e${prettyName(id)} has to be placed by hand`);
+  else if (id === session.item) turn(player, session);
+  else if (!blockFor(player, id)) note(session, `§e${prettyName(id)} has to be placed by hand`);
   else {
     session.item = id;
+    session.block = blockFor(player, id);
     session.noteUntil = 0;
     player.playSound("random.click");
   }
@@ -212,7 +258,7 @@ function pickSlot(player, session) {
 
 /** @param {Player} player @param {Session} session */
 function update(player, session) {
-  if (player.dimension.id !== session.dimension.id || !session.focus.isValid || !session.cursor.isValid) return leave(player);
+  if (player.dimension.id !== session.dimension.id || !session.cursor.isValid) return leave(player);
   if (!pickSlot(player, session)) return;
   const tool = held(player);
   if (tool !== CAMERA && tool !== "slib:scanner") return leave(player);
@@ -221,10 +267,13 @@ function update(player, session) {
 
   const goesDown = fly(player, session);
   const cell = cellOf(session.at), look = lookAt(session, cell);
-  session.focus.teleport(session.at);
+  aimCamera(player, session);
   const spot = { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 };
   if (keyOf(session.cursor.location) !== keyOf(spot)) session.cursor.teleport(spot);
   if (session.cursor.getProperty("slib:look") !== look) session.cursor.setProperty("slib:look", look);
+  const shown = look === LOOKS.ours ? session.placed.get(keyOf(cell))?.block : session.block;
+  const facing = Math.max(0, FRONTS.indexOf(shown ? frontOf(shown) : ""));
+  if (session.cursor.getProperty("slib:facing") !== facing) session.cursor.setProperty("slib:facing", facing);
   // Sneaking also lowers a player who was flying.
   if (Math.abs(player.location.y - session.home.y) > 0.3) player.teleport(session.home);
 
@@ -269,7 +318,7 @@ function tap(player) {
   if (!item) return note(session, "§bPick a block in your hotbar first");
   if (look === LOOKS.taken) return note(session, "§eSomething is here already");
   if (isInsideSomeone(dimension, cell)) return note(session, "§eSomeone is standing here");
-  const block = blockFor(item, player.getRotation().y);
+  const { block } = session;
   if (!block) return;
   const count = itemCount(block), isFree = buildsForFree(player);
   if (!isFree && !takeItems(player, item, count)) return note(session, `§cYou have no ${prettyName(item)} left`);
@@ -340,6 +389,13 @@ export function startCameras() {
   world.beforeEvents.playerBreakBlock.subscribe((event) => {
     if (isInCamera(event.player)) event.cancel = true;
   });
+  world.afterEvents.playerSwingStart.subscribe(({ player, swingSource }) => {
+    const session = sessions.get(player.id);
+    if (!session || (swingSource !== EntitySwingSource.Attack && swingSource !== EntitySwingSource.Mine)) return;
+    const repeats = system.currentTick - session.lastTurn < TAP_PAUSE; // holding the button swings again and again
+    session.lastTurn = system.currentTick;
+    if (!repeats) safely(player, () => turn(player, session));
+  });
   world.afterEvents.entityHurt.subscribe(({ hurtEntity }) => {
     if (sessions.has(hurtEntity.id)) leave(/** @type {Player} */ (hurtEntity), "§cSomething hurt you!");
   });
@@ -347,7 +403,7 @@ export function startCameras() {
     const session = sessions.get(playerId);
     sessions.delete(playerId);
     blockTaps.delete(playerId);
-    for (const entity of [session?.focus, session?.cursor]) if (entity?.isValid) entity.remove();
+    if (session?.cursor.isValid) session.cursor.remove();
   });
   // The game remembers locked controls, so they are also given back when a player joins again.
   world.afterEvents.playerSpawn.subscribe(({ player }) => {
@@ -355,7 +411,7 @@ export function startCameras() {
     else if (player.getDynamicProperty(IN_CAMERA)) release(player);
   });
   world.afterEvents.entityLoad.subscribe(({ entity }) => {
-    if (!entity.isValid || (entity.typeId !== CURSOR && entity.typeId !== FOCUS)) return;
-    if (![...sessions.values()].some((s) => s.cursor.id === entity.id || s.focus.id === entity.id)) entity.remove(); // left over from a closed game
+    if (!entity.isValid || entity.typeId !== CURSOR) return;
+    if (![...sessions.values()].some((s) => s.cursor.id === entity.id)) entity.remove(); // left over from a closed game
   });
 }

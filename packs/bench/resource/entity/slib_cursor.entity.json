@@ -4,13 +4,24 @@
     "description": {
       "identifier": "slib:cursor",
       "materials": {
-        "default": "entity_alphablend"
+        "default": "entity_alphablend",
+        "arrow": "slib_gizmo"
       },
       "textures": {
-        "default": "textures/slib/cursor"
+        "look0": "textures/slib/cursor_0",
+        "look1": "textures/slib/cursor_1",
+        "look2": "textures/slib/cursor_2"
       },
       "geometry": {
         "default": "geometry.slib.cursor"
+      },
+      "animations": {
+        "pose": "animation.slib.cursor"
+      },
+      "scripts": {
+        "animate": [
+          "pose"
+        ]
       },
       "render_controllers": [
         "controller.render.slib.cursor"

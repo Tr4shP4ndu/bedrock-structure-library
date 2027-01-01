@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import * as mc from "./fake-minecraft.mjs";
+import { frontOf, nextTurn, turnsOf } from "../packs/bench/behavior/scripts/turning.js";
 
 const { isInCamera, startCamera, startCameras } = await import("../packs/bench/behavior/scripts/camera.js");
 startCameras();
 const m = (name) => `minecraft:${name}`;
 const resolve = globalThis.__fake["@minecraft/server"].BlockPermutation.resolve;
 globalThis.__fake["@minecraft/server"].BlockPermutation.resolve = (id, states) => {
-  if (!/stone|dirt|stairs|bed$|sand/.test(id)) throw new Error("not a block");
-  return resolve(id, states ?? (id.endsWith("stairs") ? { weirdo_direction: 3, upside_down_bit: false } : {}));
+  if (!/stone|dirt|stairs|bed$|sand|observer/.test(id)) throw new Error("not a block");
+  return resolve(id, states ?? (id.endsWith("observer") ? { "minecraft:facing_direction": "south", powered_bit: false } : id.endsWith("stairs") ? { weirdo_direction: 3, upside_down_bit: false } : {}));
 };
 
 let player, inventory, said, locked, view, stick, jumps, pet, n = 0;
@@ -36,7 +37,7 @@ beforeEach(() => {
     getGameMode: () => player.mode, getHeadLocation: () => ({ x: 0.5, y: 65.6, z: 0.5 }), getViewDirection: () => ({ x: 0, y: 0, z: 1 }), getRotation: () => ({ x: 0, y: player.yaw }),
     getComponent: () => ({ container: inventory }), playSound() {}, onScreenDisplay: { setActionBar: (t) => (said = t) }, sendMessage: (t) => mc.messages.push(t), teleport: (l) => { player.location = l; },
     getDynamicProperty: (k) => links[k], setDynamicProperty: (k, v) => { links[k] = v; },
-    camera: { setCamera: (p) => { view = p; }, attachToEntity: ({ entity }) => { view = entity; }, clear: () => { view = undefined; } },
+    camera: { setCamera: (_, o) => { view = o.location; }, clear: () => { view = undefined; } },
     inputPermissions: { setPermissionCategory: (c, on) => (on ? locked.delete(c) : locked.add(c)) },
     inputInfo: { getMovementVector: () => stick, getButtonState: (b) => (b === "Jump" && jumps ? "Pressed" : "Released") } };
   mc.players.splice(0, Infinity, player);
@@ -49,12 +50,12 @@ test("starts beside the tapped block, and an empty slot gives everything back", 
   await tapBlock(0, 63, 5);
   assert.ok(isInCamera(player));
   assert.deepEqual(cursor(), [0, 64, 5]);
-  assert.equal(view.typeId, "slib:focus");
+  assert.deepEqual(view, { x: 0.5, y: 64.5, z: -2.5 }, "looks at the block from eight blocks away");
   assert.equal(locked.size, 3);
   player.selectedSlotIndex = 5;
   await mc.tick(2);
   assert.ok(!isInCamera(player) && view === undefined && locked.size === 0);
-  assert.equal(shown("slib:cursor").length + shown("slib:focus").length, 0);
+  assert.equal(shown("slib:cursor").length, 0);
 });
 
 test("flies smoothly for as long as a button is held, then settles on a whole block", async () => {
@@ -77,8 +78,7 @@ test("flies smoothly for as long as a button is held, then settles on a whole bl
   await mc.tick(20);
   const [x, , z] = cursor();
   assert.ok(x <= -5 && Math.abs(x + (z - 5)) <= 1, `diagonal to ${x}, ${z}`);
-  const { location: l } = shown("slib:focus")[0];
-  for (const k of ["x", "y", "z"]) assert.ok(Math.abs(l[k] - Math.floor(l[k]) - 0.5) < 0.01);
+  assert.ok(Math.abs(view.y - Math.floor(view.y) - 0.5) < 0.01);
   stick = { x: 0, y: 1 };
   player.yaw = 0;
   await mc.tick(300);
@@ -116,18 +116,67 @@ test("places blocks from the inventory, and takes its own away again", async () 
   assert.equal(at(0, 64, 5), m("dirt"), "what someone else placed stays");
 });
 
-test("picking a block keeps the camera in hand, and blocks turn with the view", async () => {
+const swing = async (swingSource = "Attack") => {
+  for (const f of mc.events.swings) f({ player, swingSource });
+  await mc.tick(8);
+};
+
+test("the attack button turns the block, and that is remembered", async () => {
+  inventory.items[5] = { typeId: m("observer"), amount: 9, maxAmount: 64 };
+  await tapBlock(0, 63, 5);
+  player.selectedSlotIndex = 5;
+  await mc.tick(4);
+  const facing = (x = 0) => mc.getBlock(x, 64, 5).permutation.getState("minecraft:facing_direction");
+  const arrow = () => shown("slib:cursor")[0].getProperty("slib:facing");
+  assert.equal(arrow(), 4, "south");
+  await swing();
+  assert.equal(arrow(), 5, "west");
+  await swing("Interact");
+  assert.equal(arrow(), 5, "tapping isn't turning");
+  player.yaw = 180;
+  player.selectedSlotIndex = 5; // picking it again turns it too
+  await mc.tick(8);
+  await tapAir();
+  assert.equal(facing(), "up", "the view doesn't change it");
+  await swing();
+  assert.equal(facing(), "down", "a placed block is turned where it is");
+  assert.equal(inventory.total(m("observer")), 8);
+  await tapAir();
+  assert.equal(at(0, 64, 5), m("air"));
+  player.selectedSlotIndex = 4; // the apple
+  await mc.tick(2);
+  player.selectedSlotIndex = 0;
+  await tapBlock(0, 63, 5);
+  player.selectedSlotIndex = 5;
+  await mc.tick(4);
+  await tapAir();
+  assert.equal(facing(), "down", "also the next time");
+});
+
+test("turning goes through every direction once, and the arrow shows the front", () => {
+  const all = (id, states) => {
+    let block = { id: m(id), states };
+    const seen = [];
+    for (let i = 0; i < turnsOf(block).length; i++) seen.push((block = nextTurn(block).block));
+    assert.equal(new Set(seen.map((b) => JSON.stringify(b.states))).size, turnsOf(block).length);
+    return seen.map(frontOf);
+  };
+  assert.deepEqual(all("sticky_piston", { facing_direction: 1 }).sort(), ["down", "east", "north", "south", "up", "west"]);
+  assert.equal(frontOf({ id: m("piston"), states: { facing_direction: 2 } }), "south");
+  assert.equal(all("hopper", { facing_direction: 0 }).length, 5);
+  assert.equal(all("oak_stairs", { weirdo_direction: 0, upside_down_bit: false }).length, 8);
+  assert.equal(all("oak_log", { pillar_axis: "y" }).length, 3);
+  assert.equal(all("oak_slab", { "minecraft:vertical_half": "bottom" }).length, 2);
+  assert.equal(all("crafter", { crafting: false, orientation: "up_north" }).length, 12);
+  assert.equal(nextTurn({ id: m("stone"), states: {} }), undefined);
+});
+
+test("picking a block keeps the camera in hand", async () => {
   await tapBlock(0, 63, 5);
   player.selectedSlotIndex = 2;
   await mc.tick(4);
   assert.equal(player.selectedSlotIndex, 0);
   assert.match(said, /Oak Stairs x5/);
-  await tapAir();
-  const first = mc.getBlock(0, 64, 5).permutation.getState("weirdo_direction");
-  await tapAir();
-  player.yaw = 90;
-  await tapAir();
-  assert.notEqual(mc.getBlock(0, 64, 5).permutation.getState("weirdo_direction"), first);
   for (const [slot, why] of [[3, /by hand/], [6, /name/]]) {
     player.selectedSlotIndex = slot;
     await mc.tick(4);

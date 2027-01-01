@@ -9,4 +9,3 @@ entity.slib:helper.name=Little Fella
 item.spawn_egg.entity.slib:helper.name=Little Fella Spawn Egg
 item.slib:camera=Free Camera
 entity.slib:cursor.name=Free Camera
-entity.slib:focus.name=Free Camera

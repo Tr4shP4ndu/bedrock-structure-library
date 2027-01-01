@@ -1,0 +1,17 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "animation.slib.cursor": {
+      "loop": true,
+      "bones": {
+        "all": {
+          "rotation": [
+            0,
+            "180 - q.body_y_rotation",
+            0
+          ]
+        }
+      }
+    }
+  }
+}

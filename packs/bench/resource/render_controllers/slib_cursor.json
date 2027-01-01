@@ -2,32 +2,49 @@
   "format_version": "1.8.0",
   "render_controllers": {
     "controller.render.slib.cursor": {
+      "arrays": {
+        "textures": {
+          "Array.looks": [
+            "Texture.look0",
+            "Texture.look1",
+            "Texture.look2"
+          ]
+        }
+      },
       "geometry": "Geometry.default",
       "materials": [
         {
           "*": "Material.default"
-        }
-      ],
-      "textures": [
-        "Texture.default"
-      ],
-      "ignore_lighting": true,
-      "color": {
-        "r": "(q.property('slib:look') == 0) ? 0.45 : 1.0",
-        "g": "(q.property('slib:look') == 0) ? 0.85 : ((q.property('slib:look') == 1) ? 0.3 : 0.85)",
-        "b": "(q.property('slib:look') == 0) ? 1.0 : 0.25",
-        "a": 1.0
-      }
-    },
-    "controller.render.slib.focus": {
-      "geometry": "Geometry.default",
-      "materials": [
+        },
         {
-          "*": "Material.default"
+          "arrow_*": "Material.arrow"
         }
       ],
       "textures": [
-        "Texture.default"
+        "Array.looks[q.property('slib:look')]"
+      ],
+      "part_visibility": [
+        {
+          "*": true
+        },
+        {
+          "arrow_down": "q.property('slib:facing') == 1"
+        },
+        {
+          "arrow_up": "q.property('slib:facing') == 2"
+        },
+        {
+          "arrow_north": "q.property('slib:facing') == 3"
+        },
+        {
+          "arrow_south": "q.property('slib:facing') == 4"
+        },
+        {
+          "arrow_west": "q.property('slib:facing') == 5"
+        },
+        {
+          "arrow_east": "q.property('slib:facing') == 6"
+        }
       ],
       "ignore_lighting": true
     }

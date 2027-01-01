@@ -363,8 +363,10 @@ turn = ["................", ".....KKKKKK.....", "....KYYYYYYK....", "...KYYYYYYY
         ".......KKKKYYKKK", ".......KYYYYYYYK", "........KYYYYYK.", ".........KYYYK..", "..........KYK...", "...........K....", "................", "................"]
 save_rgba("turn", rgba_grid(16, 16, lambda x, y: {"Y": (255, 208, 40, 255), "K": (70, 46, 0, 255), ".": (0, 0, 0, 0)}[turn[y][x]]))
 
-# The block that the free camera is at: a faint box with a bright edge. Its color comes from the render controller.
-save_rgba("cursor", rgba_grid(16, 16, lambda x, y: (255, 255, 255, 240 if min(x, y, 15 - x, 15 - y) < 1 else 60)))
+# The block that the free camera is at: blue where a block can go, red where something else is, yellow for what was placed from there.
+# The right half is for the arrow that shows where the front of the block will point.
+for look, (r, g, b) in enumerate(((110, 210, 255), (255, 84, 70), (255, 214, 70))):
+    save_rgba(f"cursor_{look}", rgba_grid(32, 16, lambda x, y: (255, 200, 40, 255) if x > 15 else (r, g, b, 245 if min(x, y, 15 - x, 15 - y) < 1 else 50)))
 
 # ---- The little workers: see PARTS in scripts/lib/crew.mjs for where things are ----
 worker = [[(0, 0, 0, 0)] * 64 for _ in range(32)]

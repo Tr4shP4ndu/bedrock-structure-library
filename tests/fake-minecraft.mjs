@@ -88,7 +88,7 @@ export function addStructure(id, size, cells) {
 }
 
 export const players = [];
-export const events = { itemUse: [], playerInteractWithBlock: [], playerInteractWithEntity: [], entityHitEntity: [], beforeTouch: [], entityHurt: [], playerSpawn: [], buttons: [] };
+export const events = { itemUse: [], playerInteractWithBlock: [], playerInteractWithEntity: [], entityHitEntity: [], beforeTouch: [], entityHurt: [], playerSpawn: [], buttons: [], swings: [] };
 const system = {
   currentTick: 0,
   run: (f) => void f(),
@@ -113,7 +113,7 @@ export async function tick(count = 1) {
 }
 
 const server = {
-  system, ItemStack, InputMode: { Touch: "Touch" }, InputButton: { Jump: "Jump", Sneak: "Sneak" }, ButtonState: { Pressed: "Pressed", Released: "Released" }, EntityAttachPoint: { Feet: "Feet" }, InputPermissionCategory: { LateralMovement: 4, Jump: 6, Mount: 7 }, MolangVariableMap: class { setVector3(name, v) { this[name] = v; } setFloat(name, v) { this[name] = v; } }, BlockPermutation: Permutation, StructureSaveMode: { World: "World" }, GameMode: { Creative: "Creative", Survival: "Survival" },
+  system, ItemStack, InputMode: { Touch: "Touch" }, InputButton: { Jump: "Jump", Sneak: "Sneak" }, ButtonState: { Pressed: "Pressed", Released: "Released" }, EasingType: { Linear: "Linear" }, EntitySwingSource: { Attack: "Attack", Mine: "Mine" }, InputPermissionCategory: { LateralMovement: 4, Jump: 6, Mount: 7 }, MolangVariableMap: class { setVector3(name, v) { this[name] = v; } setFloat(name, v) { this[name] = v; } }, BlockPermutation: Permutation, StructureSaveMode: { World: "World" }, GameMode: { Creative: "Creative", Survival: "Survival" },
   world: {
     getDynamicProperty: (k) => saved.get(k),
     setDynamicProperty: (k, v) => (v === undefined ? saved.delete(k) : saved.set(k, v)),
@@ -125,7 +125,7 @@ const server = {
         if (worldStructures.has(id)) throw new Error("already exists");
         worldStructures.set(id, { from, to, options });
       },
-    }, afterEvents: { playerInteractWithEntity: { subscribe: (f) => events.playerInteractWithEntity.push(f) }, entityHitEntity: { subscribe: (f) => events.entityHitEntity.push(f) }, entityLoad: { subscribe() {} }, entityHurt: { subscribe: (f) => events.entityHurt.push(f) }, playerSpawn: { subscribe: (f) => events.playerSpawn.push(f) }, playerButtonInput: { subscribe: (f) => events.buttons.push(f) }, playerLeave: { subscribe() {} }, itemUse: { subscribe: (f) => events.itemUse.push(f) } },
+    }, afterEvents: { playerInteractWithEntity: { subscribe: (f) => events.playerInteractWithEntity.push(f) }, entityHitEntity: { subscribe: (f) => events.entityHitEntity.push(f) }, entityLoad: { subscribe() {} }, entityHurt: { subscribe: (f) => events.entityHurt.push(f) }, playerSpawn: { subscribe: (f) => events.playerSpawn.push(f) }, playerSwingStart: { subscribe: (f) => events.swings.push(f) }, playerButtonInput: { subscribe: (f) => events.buttons.push(f) }, playerLeave: { subscribe() {} }, itemUse: { subscribe: (f) => events.itemUse.push(f) } },
     beforeEvents: { playerInteractWithBlock: { subscribe: (f) => events.playerInteractWithBlock.push(f) }, playerInteractWithEntity: { subscribe: (f) => events.beforeTouch.push(f) }, playerBreakBlock: { subscribe() {} } },
     getAllPlayers: () => players },
 };
