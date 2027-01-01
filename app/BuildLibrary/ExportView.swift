@@ -10,6 +10,7 @@ struct ExportView: View {
     @State private var details: [URL: Detail] = [:]
     @State private var isMaking = false
     @State private var pack: URL?
+    @State private var version = ""
     @State private var error: String?
 
     private let maxBuilds = 40 // the same as in config.json
@@ -75,7 +76,7 @@ struct ExportView: View {
             if let pack {
                 ShareLink(item: pack) { Label("Open in Minecraft", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent)
-                Text("Choose Minecraft in the list that opens.").font(.footnote).foregroundStyle(.secondary)
+                Text("Choose Minecraft in the list that opens. This is version \(version).").font(.footnote).foregroundStyle(.secondary)
             } else {
                 Button { Task { await make() } } label: {
                     HStack {
@@ -132,6 +133,7 @@ struct ExportView: View {
             let data = try await Engine.shared.pack(input, version: version)
             let url = URL.temporaryDirectory.appending(path: "Structure Bench.mcaddon")
             try data.write(to: url, options: .atomic)
+            self.version = version.map(String.init).joined(separator: ".")
             pack = url
             #if DEBUG
             if let copy = ProcessInfo.processInfo.environment["COPY_PACK_TO"] { try data.write(to: URL(filePath: copy)) }

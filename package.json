@@ -12,7 +12,8 @@
     "test": "node --test tests/*.test.mjs",
     "build:bench": "node scripts/build-bench.mjs",
     "build:app-engine": "node app/engine/build.mjs",
-    "check": "tsc -p packs/bench"
+    "check": "tsc -p packs/bench",
+    "phone": "node scripts/phone.mjs"
   },
   "dependencies": {
     "fflate": "0.8.4",
